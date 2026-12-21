@@ -1,63 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="Vigil — Know you're being targeted, before the attack. Open-source defensive early warning.">
-  <defs>
-    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
-      <path d="M48 0H0V48" fill="none" stroke="#ffffff" stroke-opacity="0.05" stroke-width="1"/>
-    </pattern>
-    <radialGradient id="gridFade" cx="76%" cy="10%" r="88%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
-      <stop offset="60%" stop-color="#ffffff" stop-opacity="0"/>
-    </radialGradient>
-    <mask id="gridMask">
-      <rect width="1280" height="320" fill="url(#gridFade)"/>
-    </mask>
-    <linearGradient id="spine" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#ffb020" stop-opacity="0"/>
-      <stop offset="14%" stop-color="#ffb020" stop-opacity="1"/>
-      <stop offset="72%" stop-color="#ffb020" stop-opacity="1"/>
-      <stop offset="100%" stop-color="#ff5555" stop-opacity="1"/>
-    </linearGradient>
-    <linearGradient id="shieldStroke" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#ffc24d"/>
-      <stop offset="100%" stop-color="#ffb020"/>
-    </linearGradient>
-  </defs>
-
-  <!-- canvas -->
-  <rect width="1280" height="320" fill="#0a0b0d"/>
-  <rect width="1280" height="320" fill="url(#grid)" mask="url(#gridMask)"/>
-
-  <!-- timeline spine: amber fading to critical red, echoing the attacker timeline -->
-  <rect x="60" y="112" width="2" height="96" rx="1" fill="url(#spine)"/>
-  <circle cx="61" cy="122" r="4" fill="#ffb020"/>
-  <circle cx="61" cy="160" r="4" fill="#ffb020"/>
-  <circle cx="61" cy="200" r="4.5" fill="#ff5555"/>
-
-  <!-- shield mark -->
-  <g transform="translate(104, 93) scale(5.2)" fill="none" stroke="url(#shieldStroke)" stroke-linejoin="round">
-    <path d="M12 2.6 4.6 5.3v6c0 4.6 3.1 8.1 7.4 9.6 4.3-1.5 7.4-5 7.4-9.6v-6z" stroke-width="1.5"/>
-    <path d="M12 8.2v4.4" stroke-width="1.5" stroke-linecap="round"/>
-    <circle cx="12" cy="15.4" r="1" fill="url(#shieldStroke)" stroke="none"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-label="Vigil. Know before it hits. Open-source early warning for the domains and software you own.">
+  <rect width="1280" height="360" rx="24" fill="#ffffff"/>
+  <rect x="0.5" y="0.5" width="1279" height="359" rx="23.5" fill="none" stroke="#121417" stroke-opacity="0.08"/>
+  <!-- blocks from the brand cover: amber slab bleeding off the top, dotted ink block bleeding off the right, one critical chip -->
+  <clipPath id="c"><rect width="1280" height="360" rx="24"/></clipPath>
+  <g clip-path="url(#c)">
+    <rect x="700" y="-24" width="150" height="270" rx="20" fill="#ffb020"/>
+    <rect x="700" y="262" width="60" height="30" rx="8" fill="#c4162a"/>
+    <rect x="1120" y="-40" width="200" height="72" rx="20" fill="#e9e7e1"/>
+    <rect x="880" y="56" width="440" height="236" rx="20" fill="#121417"/>
+    <circle cx="1004" cy="92" r="3.5" fill="#ffffff"/><circle cx="1032" cy="92" r="3.5" fill="#ffffff"/><circle cx="1060" cy="92" r="3.5" fill="#ffffff"/><circle cx="1088" cy="92" r="3.5" fill="#ffffff"/><circle cx="1116" cy="92" r="3.5" fill="#ffffff"/><circle cx="1144" cy="92" r="3.5" fill="#ffffff"/><circle cx="1172" cy="92" r="3.5" fill="#ffffff"/><circle cx="1200" cy="92" r="3.5" fill="#ffffff"/><circle cx="1228" cy="92" r="3.5" fill="#ffffff"/><circle cx="1004" cy="120" r="3.5" fill="#ffffff"/><circle cx="1032" cy="120" r="3.5" fill="#ffffff"/><circle cx="1060" cy="120" r="3.5" fill="#ffffff"/><circle cx="1088" cy="120" r="3.5" fill="#ffffff"/><circle cx="1116" cy="120" r="3.5" fill="#ffffff"/><circle cx="1144" cy="120" r="3.5" fill="#ffffff"/><circle cx="1172" cy="120" r="3.5" fill="#ffffff"/><circle cx="1200" cy="120" r="3.5" fill="#ffffff"/><circle cx="1228" cy="120" r="3.5" fill="#ffffff"/><circle cx="1004" cy="148" r="3.5" fill="#ffffff"/><circle cx="1032" cy="148" r="3.5" fill="#ffffff"/><circle cx="1060" cy="148" r="3.5" fill="#ffffff"/><circle cx="1088" cy="148" r="3.5" fill="#ffffff"/><circle cx="1116" cy="148" r="3.5" fill="#ffffff"/><circle cx="1144" cy="148" r="3.5" fill="#ffffff"/><circle cx="1172" cy="148" r="3.5" fill="#ffffff"/><circle cx="1200" cy="148" r="3.5" fill="#ffffff"/><circle cx="1228" cy="148" r="3.5" fill="#ffffff"/><circle cx="1004" cy="176" r="3.5" fill="#ffffff"/><circle cx="1032" cy="176" r="3.5" fill="#ffffff"/><circle cx="1060" cy="176" r="3.5" fill="#ffffff"/><circle cx="1088" cy="176" r="3.5" fill="#ffffff"/><circle cx="1116" cy="176" r="3.5" fill="#ffffff"/><circle cx="1144" cy="176" r="3.5" fill="#ffffff"/><circle cx="1172" cy="176" r="3.5" fill="#ffffff"/><circle cx="1200" cy="176" r="3.5" fill="#ffffff"/><circle cx="1228" cy="176" r="3.5" fill="#ffffff"/>
+    <line x1="640" y1="292" x2="880" y2="292" stroke="#121417" stroke-opacity="0.18" stroke-width="2"/>
+    <circle cx="840" cy="292" r="26" fill="#ffb020" fill-opacity="0.22"/>
+    <circle cx="840" cy="292" r="12" fill="#ffb020"/>
   </g>
-
-  <!-- eyebrow -->
-  <g font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace">
-    <line x1="252" y1="103" x2="278" y2="103" stroke="#f0a81f" stroke-width="1.5"/>
-    <text x="290" y="108" font-size="14" letter-spacing="2.5" fill="#f0a81f">OPEN-SOURCE DEFENSIVE EARLY WARNING</text>
-  </g>
-
-  <!-- wordmark -->
-  <text x="248" y="184" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="78" font-weight="600" letter-spacing="-2" fill="#e7e9ed">Vigil</text>
-
-  <!-- tagline -->
-  <text x="252" y="232" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="25" font-weight="400" fill="#969ba4">Know you're being targeted <tspan fill="#5c626b">&#8212;</tspan> <tspan fill="#ffb020" font-weight="500">before</tspan> the attack.</text>
-
-  <!-- status line -->
-  <g font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" fill="#5c626b">
-    <circle cx="259" cy="270" r="3.5" fill="#ffb020"/>
-    <text x="272" y="275">v0.1</text>
-    <text x="316" y="275" fill="#2a2e35">·</text>
-    <text x="330" y="275">early</text>
-    <text x="388" y="275" fill="#2a2e35">·</text>
-    <text x="402" y="275">passive by default</text>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#121417">
+    <text x="64" y="232" font-size="156" font-weight="700" letter-spacing="-6">Vigil</text>
+    <text x="70" y="286" font-size="26" font-weight="500" fill="#4a4f57">Know before it hits.</text>
   </g>
 </svg>

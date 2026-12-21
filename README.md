@@ -1,17 +1,17 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="Vigil — Know you're being targeted, before the attack. Open-source defensive early warning." width="100%">
+<img src="docs/banner.svg" alt="Vigil. Know before it hits. Open-source early warning for the domains and software you own." width="100%">
 
 <br>
 <br>
 
-Open-source early warning for an attack surface you have **proven you own**.
+**Know before it hits.** Open-source security alerts for the domains and software you have **proven you own**.
 
-[![License](https://img.shields.io/badge/license-AGPL--3.0-30363d?style=flat-square&labelColor=16191e)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.11%2B-30363d?style=flat-square&labelColor=16191e)](pyproject.toml)
-![Status](https://img.shields.io/badge/status-v0.1%20early-ffb020?style=flat-square&labelColor=16191e)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-4a4f57?style=flat-square&labelColor=121417)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.11%2B-4a4f57?style=flat-square&labelColor=121417)](pyproject.toml)
+![Status](https://img.shields.io/badge/status-v0.1%20early-ffb020?style=flat-square&labelColor=121417)
 [![CI](https://github.com/buildwithsabba/vigil/actions/workflows/ci.yml/badge.svg)](https://github.com/buildwithsabba/vigil/actions/workflows/ci.yml)
-![Scope](https://img.shields.io/badge/scope-defensive%20only-ffb020?style=flat-square&labelColor=16191e)
+![Scope](https://img.shields.io/badge/scope-defensive%20only-ffb020?style=flat-square&labelColor=121417)
 
 **Passive by default** · **scope-verified ownership** · **tamper-evident audit log**
 
@@ -33,7 +33,7 @@ show up in a new data breach. It runs on a laptop, a small server or in Docker, 
 local SQLite file, and sends a Markdown report (and optionally a Telegram message) when there is
 something new.
 
-> **Status: v0.1, passive by default.** Out of the box Vigil only reads public data sources — it does
+> **Status: v0.1, passive by default.** Out of the box Vigil only reads public data sources: it does
 > not scan, probe or send traffic to anything. Phase 3 adds an opt-in active mode (`vigil scan
 > --active`) that probes *only hosts you have proven you own*; Phase 4 adds an opt-in deception sensor
 > (`vigil sensor`) you deploy on a host of your own. Both stay off unless you turn them on. It is
@@ -139,7 +139,7 @@ findings, verified scope, audit log) and `reports/`. The container runs as the u
    interaction server and stays self-contained.
 3. **Prioritisation (LLM, optional).** If an Anthropic API key is set, the handful of findings are
    ranked by an LLM so the one that matters surfaces first. Only the findings Vigil already holds
-   (titles, severities, details) are sent — no credentials, nothing identifying you. With no key, or on
+   (titles, severities, details) are sent: no credentials, nothing identifying you. With no key, or on
    any API error, it falls back to a plain severity sort.
 
 ```bash
@@ -150,7 +150,7 @@ vigil scan --active     # turn nuclei on for this one run, whatever the config s
 Active scanning is **off** unless you set `active_scan: true` in `vigil.yaml` or pass `--active`.
 
 Both tools are external binaries (MIT, from ProjectDiscovery). They are **bundled in the Docker image**,
-so `vigil scan` works there out of the box. Locally, install them yourself — `go install
+so `vigil scan` works there out of the box. Locally, install them yourself: `go install
 github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest` and `.../nuclei/v3/cmd/nuclei@latest`,
 or grab a binary from the [ProjectDiscovery releases](https://github.com/projectdiscovery/nuclei/releases).
 If a binary is missing, Vigil skips that step with a message and never fails. On the first active scan
@@ -162,7 +162,7 @@ Set `ANTHROPIC_API_KEY` (see [`.env.example`](.env.example)) to enable prioritis
 
 `vigil sensor` runs a small HTTP **decoy server** (a honeypot) that you expose on a host, VM or
 Raspberry Pi. Everything it serves is bait: endpoints and files no legitimate user or crawler should
-ever touch, seeded with **canary tokens** — unique, unguessable strings planted in a fake credentials
+ever touch, seeded with **canary tokens**: unique, unguessable strings planted in a fake credentials
 file, a decoy config or a URL like `/canary/<token>`. Because nothing real points at any of it, an
 interaction is already a strong signal: someone is poking where they shouldn't be.
 
@@ -171,7 +171,7 @@ confidently, with labels like a scanner fingerprint or a burst rate). A canary t
 header or body is matched to its id and tags the hit as a confirmed canary trip. Suspicious hits are
 emitted as **CRITICAL `deception` findings** into the *same* report and alert pipeline as the passive
 sources, so a trip reaches you through the Markdown report, Telegram and email exactly like a KEV or
-lookalike-domain finding — no separate console to watch.
+lookalike-domain finding, with no separate console to watch.
 
 Response is **human-approved, never automatic**. The sensor produces an offender blocklist (the IPs
 that touched the decoys) and alerts you; it **never auto-blocks, retaliates or "hacks back"**. You
@@ -179,7 +179,7 @@ decide what, if anything, to do with the list in your own network.
 
 This is early and deliberately narrow: a decoy only helps against an attacker who actually interacts
 with it, so it catches lateral movement, credential-hunting and reconnaissance, not an attack that
-never reaches the sensor. It is one more early-warning signal, not a shield — Vigil makes no claim to
+never reaches the sensor. It is one more early-warning signal, not a shield: Vigil makes no claim to
 block or prevent attacks, and offers no guarantee of complete protection. Network sniffing
 (Suricata/Zeek) and any inline blocking are **deferred to Phase 4b** and not part of this slice.
 
@@ -236,7 +236,7 @@ overrides where state is kept (default `.vigil`).
 `vigil.yaml` (see [`vigil.example.yaml`](vigil.example.yaml) for the commented version):
 
 <details>
-<summary><b>All configuration keys</b> &nbsp;·&nbsp; identity, sources, Phase 3 scan, notifications, state &nbsp;— click to expand</summary>
+<summary><b>All configuration keys</b> &nbsp;·&nbsp; identity, sources, Phase 3 scan, notifications, state &nbsp;·&nbsp; click to expand</summary>
 
 <br>
 
@@ -346,7 +346,7 @@ contract and the planned multi-agent design for later phases are documented in
 ## Troubleshooting
 
 <details>
-<summary><b>Common issues</b> &nbsp;·&nbsp; DNS propagation, HIBP 401/403, crt.sh flakiness, Docker permissions, noisy findings &nbsp;— click to expand</summary>
+<summary><b>Common issues</b> &nbsp;·&nbsp; DNS propagation, HIBP 401/403, crt.sh flakiness, Docker permissions, noisy findings &nbsp;·&nbsp; click to expand</summary>
 
 <br>
 
@@ -368,14 +368,14 @@ contract and the planned multi-agent design for later phases are documented in
 
 Planned in four phases; each is useful on its own:
 
-1. **Scope verification** — prove ownership before anything runs (done).
-2. **Passive early warning** — certificate transparency, KEV/EPSS, breach data, reports and alerts
+1. **Scope verification**: prove ownership before anything runs (done).
+2. **Passive early warning**: certificate transparency, KEV/EPSS, breach data, reports and alerts
    (done).
-3. **Discovery and exposure assessment** — asset discovery and safe checks with tools like subfinder
+3. **Discovery and exposure assessment**: asset discovery and safe checks with tools like subfinder
    and nuclei, strictly limited to verified scope; LLM-assisted prioritisation, remediation guidance
    and validation that a fix worked (**partially shipped**: `vigil scan` does discovery, exposure and
    prioritisation today; remediation and validation are still to come).
-4. **Deception sensor** — a host on your network (a mini PC or Raspberry Pi) running honeypot decoys and
+4. **Deception sensor**: a host on your network (a mini PC or Raspberry Pi) running honeypot decoys and
    canary tokens, with heuristic detection of scanner/automated traffic, feeding CRITICAL findings into
    the same alerts and staging a human-approved offender blocklist (**partially shipped**: `vigil sensor`
    runs the honeypot, canaries and detection today). Still to come as **Phase 4b**: network sniffing
@@ -395,11 +395,11 @@ that shipped appliance, not to this open source core.
 
 ## Responsible use, security, provenance
 
-- [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md) — defensive use on assets you own or are authorised to assess.
-- [SECURITY.md](SECURITY.md) — how to report a vulnerability in Vigil.
-- [CONTRIBUTING.md](CONTRIBUTING.md) — including the clean-room rule.
-- [docs/design-provenance.md](docs/design-provenance.md) — what public sources the design draws on.
-- [docs/architecture.md](docs/architecture.md) — components, data flow, how to add a source.
+- [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md): defensive use on assets you own or are authorised to assess.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability in Vigil.
+- [CONTRIBUTING.md](CONTRIBUTING.md): including the clean-room rule.
+- [docs/design-provenance.md](docs/design-provenance.md): what public sources the design draws on.
+- [docs/architecture.md](docs/architecture.md): components, data flow, how to add a source.
 
 ## License
 

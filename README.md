@@ -81,12 +81,12 @@ Each finding is reported once; later runs only report what is new. Run `vigil so
 ### Local (Python 3.11+)
 
 ```bash
-# with uv
+# from PyPI (the package is vigil-security, the command is vigil)
+pip install vigil-security        # or: uv tool install vigil-security
+
+# or from a clone of this repo
 uv venv && source .venv/bin/activate
 uv pip install .
-# or with pip
-python -m venv .venv && source .venv/bin/activate
-pip install .
 
 vigil init                 # writes vigil.yaml
 $EDITOR vigil.yaml         # your domains, the products you run

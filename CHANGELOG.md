@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `kev_max_age_days` config option: only report CISA KEV entries added in the last N days
+  (`0` = no limit, the default). Without version data, declaring endpoints or browsers such as
+  `apple:macos` or `google:chromium` otherwise reports every historical match. Entries without a
+  readable date are kept.
+
 ## [0.1.0] - 2026-12-21
 
 First public release.

@@ -54,6 +54,9 @@ class Config:
     products: list[Product] = field(default_factory=list)
     keywords: list[str] = field(default_factory=list)   # brand words for lookalike detection
     epss_threshold: float = 0.1
+    # Only report KEV entries CISA added in the last N days (0 = no limit). Vigil does not
+    # know which version you run, so without a limit every historical match is reported.
+    kev_max_age_days: int = 0
     hibp_api_key: str = ""
     # Phase 3: active exposure scanning (nuclei). Off by default; sending probe
     # traffic to a host, even your own, is an explicit choice.
@@ -68,6 +71,16 @@ def _env(value: str) -> str:
     if isinstance(value, str) and value.startswith("${") and value.endswith("}"):
         return os.environ.get(value[2:-1], "")
     return value or ""
+
+
+def _non_negative_int(value, name: str) -> int:
+    try:
+        n = int(value or 0)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a whole number of days, got {value!r}") from None
+    if n < 0:
+        raise ValueError(f"{name} must be 0 (no limit) or a positive number of days, got {n}")
+    return n
 
 
 def load(path: str | Path) -> Config:
@@ -85,6 +98,7 @@ def load(path: str | Path) -> Config:
         keywords=[k.lower() for k in raw.get("keywords", [])]
         or [d.split(".")[0] for d in domains],
         epss_threshold=float(raw.get("epss_threshold", 0.1)),
+        kev_max_age_days=_non_negative_int(raw.get("kev_max_age_days", 0), "kev_max_age_days"),
         hibp_api_key=_env(raw.get("hibp_api_key", "")),
         active_scan=bool(raw.get("active_scan", False)),
         notify=NotifyConfig(

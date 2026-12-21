@@ -143,3 +143,43 @@ def test_enabled_needs_products():
         off = Context(config=Config("A", ["a.com"]), domains=["a.com"], http=http)
         assert KevExposure().enabled(on)
         assert not KevExposure().enabled(off)
+
+
+@respx.mock
+def test_max_age_keeps_only_recent_entries(ctx):
+    ctx.config.kev_max_age_days = 30
+    respx.get(KEV_URL).mock(return_value=httpx.Response(200, json=CATALOG))
+    respx.get(EPSS_URL).mock(return_value=httpx.Response(200, json={"data": []}))
+    found = _by_cve(KevExposure().collect(ctx))
+    assert set(found) == {"CVE-2021-0003"}          # added 3 days ago; 2021 entries dropped
+
+
+@respx.mock
+def test_max_age_zero_means_no_limit(ctx):
+    ctx.config.kev_max_age_days = 0
+    respx.get(KEV_URL).mock(return_value=httpx.Response(200, json=CATALOG))
+    respx.get(EPSS_URL).mock(return_value=httpx.Response(200, json={"data": []}))
+    assert set(_by_cve(KevExposure().collect(ctx))) == {"CVE-2021-0001", "CVE-2021-0002", "CVE-2021-0003"}
+
+
+@respx.mock
+def test_max_age_keeps_entries_without_a_date(ctx):
+    ctx.config.kev_max_age_days = 7
+    catalog = {"vulnerabilities": [_vuln("CVE-2021-0001", "Microsoft", "Exchange Server", added="")]}
+    respx.get(KEV_URL).mock(return_value=httpx.Response(200, json=catalog))
+    respx.get(EPSS_URL).mock(return_value=httpx.Response(200, json={"data": []}))
+    assert set(_by_cve(KevExposure().collect(ctx))) == {"CVE-2021-0001"}
+
+
+def test_config_parses_and_validates_max_age(tmp_path):
+    from vigil.config import load
+    base = "organization: Acme\ndomains: [acme.com]\n"
+    p = tmp_path / "v.yaml"
+    p.write_text(base)
+    assert load(p).kev_max_age_days == 0
+    p.write_text(base + "kev_max_age_days: 30\n")
+    assert load(p).kev_max_age_days == 30
+    for bad in ("-1", "soon"):
+        p.write_text(base + f"kev_max_age_days: {bad}\n")
+        with pytest.raises(ValueError, match="kev_max_age_days"):
+            load(p)

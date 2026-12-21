@@ -247,6 +247,7 @@ overrides where state is kept (default `.vigil`).
 | `products` | list of `{vendor, product}` | Software you run, matched against CISA KEV. Vendor must match; product matches as a substring. |
 | `keywords` | list | Brand words used to find lookalike domains. Defaults to the first label of each domain. |
 | `epss_threshold` | float 0–1 | Every KEV match is at least HIGH; one whose EPSS is at or above this is raised to CRITICAL. |
+| `kev_max_age_days` | int ≥ 0 | Only report KEV entries added in the last N days. `0` (default) = no limit. Vigil does not know your versions, so for endpoints and browsers use e.g. `30` to hear about new exploited bugs instead of the whole archive. |
 | `hibp_api_key` | string | Have I Been Pwned key for `breach-exposure`. Empty ⇒ source skipped. Use `${HIBP_API_KEY}`. |
 | `active_scan` | bool | Phase 3: allow `vigil scan` to run nuclei (active, sends traffic) against in-scope hosts. Default `false`; `vigil scan --active` overrides it for one run. |
 | `prioritize.api_key` | string | Anthropic key for LLM prioritisation of scan findings. Use `${ANTHROPIC_API_KEY}`. Present ⇒ enabled; empty ⇒ severity sort. |

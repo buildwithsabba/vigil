@@ -24,6 +24,13 @@ keywords: []
 # this threshold is raised to CRITICAL. Lower it to be alerted more loudly.
 epss_threshold: 0.1
 
+# Only report KEV entries CISA added in the last N days (0 = no limit, the default).
+# Vigil does not know which version you run, so with no limit it reports every
+# historical match for your products, most of them long patched. For laptops,
+# phones and browsers (e.g. apple:macos, google:chromium) 30 is a good value:
+# you hear about new exploited bugs, not the archive.
+kev_max_age_days: 0
+
 # Have I Been Pwned key for breach-exposure. Empty = source skipped.
 hibp_api_key: ${HIBP_API_KEY}
 

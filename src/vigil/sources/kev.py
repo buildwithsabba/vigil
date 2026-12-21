@@ -43,6 +43,15 @@ class KevExposure:
         resp = ctx.http.get(KEV_URL)
         resp.raise_for_status()  # no KEV feed = nothing to say; let the runner record the error
         vulns = resp.json().get("vulnerabilities", [])
+        today = datetime.now(timezone.utc).date()
+
+        max_age = ctx.config.kev_max_age_days
+        if max_age > 0:
+            # Keep entries CISA added within the window. An entry with no readable date is
+            # kept: better one extra alert than a silently dropped exploited CVE.
+            cutoff = today - timedelta(days=max_age)
+            vulns = [v for v in vulns
+                     if (added := _parse_date(v.get("dateAdded"))) is None or added >= cutoff]
 
         matches: list[tuple[dict, Product]] = []
         for v in vulns:
@@ -51,7 +60,6 @@ class KevExposure:
                     matches.append((v, p))
 
         epss = _fetch_epss(ctx.http, sorted({v["cveID"] for v, _ in matches}))
-        today = datetime.now(timezone.utc).date()
         threshold = ctx.config.epss_threshold
         return [self._finding(v, p, epss.get(v["cveID"]), today, threshold) for v, p in matches]
 

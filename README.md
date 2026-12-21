@@ -9,13 +9,14 @@
 
 [![License](https://img.shields.io/badge/license-AGPL--3.0-4a4f57?style=flat-square&labelColor=121417)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-4a4f57?style=flat-square&labelColor=121417)](pyproject.toml)
-![Status](https://img.shields.io/badge/status-v0.1%20early-ffb020?style=flat-square&labelColor=121417)
+![Status](https://img.shields.io/badge/status-v0.2%20early-ffb020?style=flat-square&labelColor=121417)
+[![PyPI](https://img.shields.io/pypi/v/vigil-security?style=flat-square&labelColor=121417&color=4a4f57)](https://pypi.org/project/vigil-security/)
 [![CI](https://github.com/buildwithsabba/vigil/actions/workflows/ci.yml/badge.svg)](https://github.com/buildwithsabba/vigil/actions/workflows/ci.yml)
 ![Scope](https://img.shields.io/badge/scope-defensive%20only-ffb020?style=flat-square&labelColor=121417)
 
 **Passive by default** · **scope-verified ownership** · **tamper-evident audit log**
 
-[Why](#why) · [What it checks](#what-it-checks) · [Quickstart](#quickstart) · [Commands](#command-reference) · [Roadmap](#roadmap-and-editions)
+[Website](https://thevigil.dev) · [Why](#why) · [What it checks](#what-it-checks) · [Quickstart](#quickstart) · [Commands](#command-reference) · [Roadmap](#roadmap-and-editions)
 
 </div>
 

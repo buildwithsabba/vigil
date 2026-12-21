@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/buildwithsabba/vigil"
+Homepage = "https://thevigil.dev"
 Repository = "https://github.com/buildwithsabba/vigil"
 Issues = "https://github.com/buildwithsabba/vigil/issues"
 Changelog = "https://github.com/buildwithsabba/vigil/blob/main/CHANGELOG.md"

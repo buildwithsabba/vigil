@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from .models import Severity
 from .runner import RunResult
 from .state import short_fp
+from .urgency import urgency
 
 ICON = {
     Severity.CRITICAL: "🔴", Severity.HIGH: "🟠", Severity.MEDIUM: "🟡",
@@ -30,6 +31,7 @@ def markdown(org: str, r: RunResult) -> str:
         for f in r.new:
             lines.append(f"{ICON[f.severity]} **{f.title}**  "
                          f"({f.severity.label}, {f.source}, id {short_fp(f.fingerprint)})")
+            lines.append(f"   {urgency(f)[1]}")
             if f.detail:
                 lines.append(f"   {f.detail}")
             if f.url:
@@ -80,6 +82,7 @@ def scan_markdown(org: str, r) -> str:
         for f in r.new:
             lines.append(f"{ICON[f.severity]} **{f.title}**  "
                          f"({f.severity.label}, {f.source}, id {short_fp(f.fingerprint)})")
+            lines.append(f"   {urgency(f)[1]}")
             if f.detail:
                 lines.append(f"   {f.detail}")
             if f.url:

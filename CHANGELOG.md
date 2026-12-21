@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Urgency bar.** Every finding gets a level from 🟥🟥🟥🟥🟥 "Act today" to 🟨🟨⬜⬜⬜ "Probably fine,
+  just FYI", shown under the object line of each Telegram card, in the Markdown report and in
+  `vigil findings`. Rule based (no AI), from data the finding already has: source, severity,
+  KEV/EPSS, the version check, lookalike vs own-domain certificate, canary trips
+  (`vigil.urgency.urgency()`). Telegram cards are ordered most urgent first.
+- **🆘 Send to tech.** With `notify.tech_chat_id` set (`vigil telegram-setup --tech`, saved as
+  `TELEGRAM_TECH_CHAT_ID`), alerts carry "🆘 Send to tech", "✅ Done" ("✅ OK, it's ours" for FYI
+  findings) and "🙈 Not relevant". Send to tech forwards the card, who sent it and short steps to the
+  tech chat and sets the new status `escalated`; the tech answers with "👍 I'll handle it" or
+  "✅ Resolved" and the owner is told. Owner taps are accepted only from the owner chat and tech taps
+  only from the tech chat; everything is audit-logged. New options `notify.tech_name` and
+  `notify.org_contact_name`. `vigil findings --status escalated`; `/open` marks escalated findings.
+  Buttons on older messages keep working.
+
 - **`vigil telegram-setup`.** Connects Telegram without looking up a chat id: checks the bot token
   with getMe (hidden input or `$TELEGRAM_BOT_TOKEN`), prints one-time deep links
   (`t.me/<bot>?start=<code>` / `?startgroup=<code>`) and binds only the chat that sends that code,

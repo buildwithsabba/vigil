@@ -22,6 +22,11 @@ class Product:
 class NotifyConfig:
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
+    # "Send to tech": the chat of the person who fixes things for you (for Setup
+    # customers, whoever installed Vigil). Unset = no Send to tech button.
+    tech_chat_id: str = ""
+    tech_name: str = "your tech"
+    org_contact_name: str = ""   # who to name as the sender when Telegram gives no name
     report_dir: str = ""
     # Email (SMTP). Active when smtp_host, email_from and email_to are all set.
     smtp_host: str = ""
@@ -162,6 +167,9 @@ def load(path: str | Path) -> Config:
         notify=NotifyConfig(
             telegram_bot_token=env(notify.get("telegram_bot_token", "")),
             telegram_chat_id=env(notify.get("telegram_chat_id", "")),
+            tech_chat_id=str(env(notify.get("tech_chat_id", "")) or "").strip(),
+            tech_name=str(env(notify.get("tech_name", "")) or "").strip() or "your tech",
+            org_contact_name=str(env(notify.get("org_contact_name", "")) or "").strip(),
             report_dir=notify.get("report_dir", ""),
             smtp_host=notify.get("smtp_host", ""),
             smtp_port=int(notify.get("smtp_port", 587)),

@@ -56,6 +56,10 @@ notify:
   report_dir: reports
   telegram_bot_token: ${TELEGRAM_BOT_TOKEN}
   telegram_chat_id: ${TELEGRAM_CHAT_ID}
+  # "🆘 Send to tech" button: the chat of whoever fixes things for you. Set it with
+  # `vigil telegram-setup --tech`; empty = no button.
+  tech_chat_id: ${TELEGRAM_TECH_CHAT_ID}
+  tech_name: your tech
   # Email alerts (sent only when a run finds something new). Fill all three of
   # smtp_host / email_from / email_to to enable. For Gmail: smtp.gmail.com:587
   # with an App Password in SMTP_PASSWORD.
@@ -238,13 +242,15 @@ def findings_list(
     ctx: typer.Context,
     path: str = ConfigOpt,
     status: str = typer.Option("open", "--status", "-s",
-                               help="open, resolved, ignored or all."),
+                               help="open, escalated (sent to your tech), resolved, "
+                                    "ignored or all."),
 ):
-    """List findings with their id (short fingerprint), severity and status."""
+    """List findings with their id (short fingerprint), urgency, severity and status."""
     if ctx.invoked_subcommand is not None:
         return
     from .models import Severity
-    from .state import STATUSES, short_fp
+    from .state import STATUSES, row_to_finding, short_fp
+    from .urgency import bar, level
 
     if status not in (*STATUSES, "all"):
         typer.echo(f"--status must be one of {', '.join(STATUSES)} or all", err=True)
@@ -256,7 +262,8 @@ def findings_list(
         return
     for r in rows:
         sev = Severity(int(r["severity"])).label
-        typer.echo(f"{short_fp(r['fingerprint'])}  {sev:8} {r['status']:8}  {r['title']}")
+        typer.echo(f"{short_fp(r['fingerprint'])}  {bar(level(row_to_finding(r)))}  "
+                   f"{sev:8} {r['status']:9}  {r['title']}")
 
 
 def _set_status(prefix: str, status: str, note: str, path: str) -> None:
@@ -297,9 +304,10 @@ def findings_reopen(fingerprint: str = FpArg, note: str = NoteOpt, path: str = C
 def telegram_listen(path: str = ConfigOpt):
     """Listen for taps on the Telegram alert buttons and apply them (runs until stopped).
 
-    Only callbacks from the configured telegram_chat_id are acted on, and the only
-    thing a tap can do is change a finding's status. `/open` in that chat lists open
-    findings.
+    Owner taps are acted on only from the configured telegram_chat_id, tech taps only
+    from notify.tech_chat_id. A tap can change a finding's status, send the finding to
+    the tech chat ("Send to tech") and tell the owner what the tech did; nothing else.
+    `/open` in the owner chat lists open findings.
     """
     import logging
 
@@ -314,9 +322,14 @@ def telegram_listen(path: str = ConfigOpt):
     if not (n.telegram_bot_token and n.telegram_chat_id):
         typer.echo("Set notify.telegram_bot_token and notify.telegram_chat_id first.", err=True)
         raise typer.Exit(2)
+    org = c.organization if c.organization and c.organization != "my-org" \
+        else ", ".join(c.domains[:2])
     listener = Listener(n.telegram_bot_token, n.telegram_chat_id, s,
-                        c.state_dir / "telegram.offset")
+                        c.state_dir / "telegram.offset", tech_chat_id=n.tech_chat_id,
+                        tech_name=n.tech_name, org=org, org_contact_name=n.org_contact_name)
     typer.echo("Listening for Telegram triage buttons. Ctrl-C to stop.")
+    typer.echo(f"Send to tech: {'on, to ' + n.tech_name if n.tech_chat_id else 'off'} "
+               "(vigil telegram-setup --tech).")
     try:
         listener.run_forever()
     except KeyboardInterrupt:
@@ -333,21 +346,32 @@ def telegram_setup(
         False, "--any-chat",
         help="Fallback: instead of the one-time link, pick from the chats that wrote to the bot."),
     wait: int = typer.Option(120, "--wait", help="Seconds to wait for you to press Start."),
+    tech: bool = typer.Option(
+        False, "--tech",
+        help="Connect your tech's chat instead (they receive 'Send to tech' requests). "
+             "Saved as TELEGRAM_TECH_CHAT_ID."),
 ):
     """Connect Telegram in about two minutes: check the bot token, find the chat, save both.
 
     The token is read hidden (or from $TELEGRAM_BOT_TOKEN) and never printed. Only the
-    chat that opens the one-time link printed here is connected.
+    chat that opens the one-time link printed here is connected. With --tech, the
+    chat that opens the link becomes the tech chat for the "Send to tech" button.
     """
     from . import telegram_setup as ts
 
     cfg_path = Path(path)
     env_path = Path(env_file) if env_file else cfg_path.parent / ".env"
 
-    typer.echo("Connect Vigil to Telegram\n")
-    typer.echo("1. In Telegram, open @BotFather and send /newbot.")
-    typer.echo("2. Pick a name and a username for the bot (the username ends in 'bot').")
-    typer.echo("3. BotFather replies with a token like 123456789:AA... Copy it.\n")
+    if tech:
+        typer.echo("Connect your tech to Vigil on Telegram\n")
+        typer.echo("Your tech gets the alerts you send with 🆘 Send to tech. It uses the same "
+                   "bot as your alerts: if you have not set that up, run "
+                   "`vigil telegram-setup` first.\n")
+    else:
+        typer.echo("Connect Vigil to Telegram\n")
+        typer.echo("1. In Telegram, open @BotFather and send /newbot.")
+        typer.echo("2. Pick a name and a username for the bot (the username ends in 'bot').")
+        typer.echo("3. BotFather replies with a token like 123456789:AA... Copy it.\n")
 
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     if token:
@@ -376,13 +400,20 @@ def telegram_setup(
         else:
             code = ts.new_code()
             private, group = ts.deep_links(bot, code)
-            typer.echo("Open ONE of these links on the phone or computer where you use Telegram:")
-            typer.echo(f"  • alerts to you:        {private}")
-            typer.echo(f"  • alerts to a group:    {group}")
+            if tech:
+                typer.echo("Send ONE of these links to your tech (or let them scan the QR "
+                           "code). They open it on their own phone and press Start:")
+                typer.echo(f"  • to the tech:              {private}")
+                typer.echo(f"  • to the tech's team group: {group}")
+            else:
+                typer.echo("Open ONE of these links on the phone or computer where you use "
+                           "Telegram:")
+                typer.echo(f"  • alerts to you:        {private}")
+                typer.echo(f"  • alerts to a group:    {group}")
             typer.echo("then press Start (for a group: pick the group and confirm).")
             qr = ts.qr_text(private)
             if qr:
-                typer.echo("\nOr scan this with your phone (alerts to you):\n" + qr)
+                typer.echo("\nOr scan this with the phone (private chat):\n" + qr)
             typer.echo("The link works once, for this setup only.")
         typer.echo(f"\nWaiting up to {wait} seconds...")
 
@@ -398,8 +429,9 @@ def telegram_setup(
             raise typer.Exit(1)
         if len(chats) == 1:
             chat = chats[0]
+            what = "Send tech requests" if tech else "Send alerts"
             if code is None and not typer.confirm(
-                    f"Send alerts to {ts.describe_chat(chat)}?", default=True):
+                    f"{what} to {ts.describe_chat(chat)}?", default=True):
                 raise typer.Exit(1)
         else:
             typer.echo("These chats wrote to the bot:")
@@ -413,29 +445,49 @@ def telegram_setup(
         chat_id = str(chat["id"])
         typer.echo(f"✅ Found {ts.describe_chat(chat)}.")
 
-        ts.write_env(env_path, {"TELEGRAM_BOT_TOKEN": token, "TELEGRAM_CHAT_ID": chat_id})
-        typer.echo(f"✅ Saved the token and chat id to {env_path} (readable only by you).")
-        result = ts.ensure_yaml(cfg_path)
-        if result == "updated":
-            typer.echo(f"✅ {cfg_path} now reads them as ${{TELEGRAM_BOT_TOKEN}} and "
-                       "${TELEGRAM_CHAT_ID}.")
-        elif result == "missing":
-            typer.echo(f"ℹ️  No {cfg_path} yet: `vigil init` writes one that already uses them.")
-        elif result == "manual":
-            typer.echo(f"⚠️  Could not edit {cfg_path} safely. Under `notify:` set\n"
-                       "    telegram_bot_token: ${TELEGRAM_BOT_TOKEN}\n"
-                       "    telegram_chat_id: ${TELEGRAM_CHAT_ID}")
+        if tech:
+            ts.write_env(env_path, {"TELEGRAM_BOT_TOKEN": token,
+                                    "TELEGRAM_TECH_CHAT_ID": chat_id})
+            typer.echo(f"✅ Saved the tech chat id to {env_path} (readable only by you).")
+            result = ts.ensure_yaml(cfg_path, ts.TECH_KEYS)
+            if result == "updated":
+                typer.echo(f"✅ {cfg_path} now reads it as ${{TELEGRAM_TECH_CHAT_ID}}.")
+            elif result == "missing":
+                typer.echo(f"ℹ️  No {cfg_path} yet: `vigil init` writes one that already "
+                           "uses it.")
+            elif result == "manual":
+                typer.echo(f"⚠️  Could not edit {cfg_path} safely. Under `notify:` set\n"
+                           "    tech_chat_id: ${TELEGRAM_TECH_CHAT_ID}")
+        else:
+            ts.write_env(env_path, {"TELEGRAM_BOT_TOKEN": token, "TELEGRAM_CHAT_ID": chat_id})
+            typer.echo(f"✅ Saved the token and chat id to {env_path} (readable only by you).")
+            result = ts.ensure_yaml(cfg_path)
+            if result == "updated":
+                typer.echo(f"✅ {cfg_path} now reads them as ${{TELEGRAM_BOT_TOKEN}} and "
+                           "${TELEGRAM_CHAT_ID}.")
+            elif result == "missing":
+                typer.echo(f"ℹ️  No {cfg_path} yet: `vigil init` writes one that already "
+                           "uses them.")
+            elif result == "manual":
+                typer.echo(f"⚠️  Could not edit {cfg_path} safely. Under `notify:` set\n"
+                           "    telegram_bot_token: ${TELEGRAM_BOT_TOKEN}\n"
+                           "    telegram_chat_id: ${TELEGRAM_CHAT_ID}")
 
         if not no_test:
             try:
-                ts.send_test(client, token, chat_id, ts.scope_label(cfg_path))
+                send = ts.send_tech_test if tech else ts.send_test
+                send(client, token, chat_id, ts.scope_label(cfg_path))
                 typer.echo("✅ Test message sent. Check Telegram.")
             except ts.SetupError as exc:
                 typer.echo(f"⚠️  {exc}", err=True)
     finally:
         client.close()
-    typer.echo("\nDone. Alerts arrive when a run finds something new. For the buttons and "
-               "/open, keep `vigil telegram-listen` running.")
+    if tech:
+        typer.echo("\nDone. Alerts now carry a 🆘 Send to tech button. Restart "
+                   "`vigil telegram-listen` so it picks up the tech chat.")
+    else:
+        typer.echo("\nDone. Alerts arrive when a run finds something new. For the buttons "
+                   "and /open, keep `vigil telegram-listen` running.")
 
 
 @app.command()

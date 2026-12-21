@@ -32,8 +32,9 @@ CREATE TABLE IF NOT EXISTS assets (
 
 
 # Triage states. A finding starts "open"; a human marks it "resolved" (fixed) or
-# "ignored" (does not concern us). The status sticks across runs until reopened.
-STATUSES = ("open", "resolved", "ignored")
+# "ignored" (does not concern us), or hands it to their tech ("escalated", from the
+# Telegram "Send to tech" button). The status sticks across runs until reopened.
+STATUSES = ("open", "resolved", "ignored", "escalated")
 MIN_PREFIX = 6
 SHORT_FP = 8
 _HEX = re.compile(r"^[0-9a-f]+$")
@@ -60,6 +61,15 @@ def short_fp(fingerprint: str) -> str:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def row_to_finding(row: sqlite3.Row) -> Finding:
+    """Rebuild a Finding from a findings row (for formatting and urgency)."""
+    from .models import Severity
+
+    return Finding(source=row["source"] or "", key=row["key"] or "",
+                   severity=Severity(int(row["severity"])), title=row["title"] or "",
+                   asset=row["asset"] or "", detail=row["detail"] or "", url=row["url"] or "")
 
 
 class State:
@@ -108,18 +118,19 @@ class State:
         return new
 
     # --- triage ---------------------------------------------------------
-    def list_findings(self, status: str = "open") -> list[sqlite3.Row]:
+    def list_findings(self, status: str | tuple[str, ...] = "open") -> list[sqlite3.Row]:
         """Findings with their triage status, most severe and most recent first.
 
-        `status` is one of STATUSES, or "all".
+        `status` is one of STATUSES, a tuple of them, or "all".
         """
         sql = "SELECT * FROM findings"
         args: tuple = ()
         if status != "all":
-            if status not in STATUSES:
+            wanted = (status,) if isinstance(status, str) else tuple(status)
+            if not wanted or any(s not in STATUSES for s in wanted):
                 raise ValueError(f"status must be one of {', '.join(STATUSES)} or all")
-            sql += " WHERE status=?"
-            args = (status,)
+            sql += f" WHERE status IN ({','.join('?' * len(wanted))})"
+            args = wanted
         sql += " ORDER BY severity DESC, last_seen DESC, fingerprint"
         return self.db.execute(sql, args).fetchall()
 
@@ -128,6 +139,11 @@ class State:
             "SELECT status FROM findings WHERE fingerprint=?", (fingerprint,)
         ).fetchone()
         return row["status"] if row else None
+
+    def get(self, prefix: str) -> sqlite3.Row:
+        """The finding row for a full fingerprint or a unique prefix."""
+        fp = self.resolve_fingerprint(prefix)
+        return self.db.execute("SELECT * FROM findings WHERE fingerprint=?", (fp,)).fetchone()
 
     def resolve_fingerprint(self, prefix: str) -> str:
         """Expand a full fingerprint or a unique prefix (at least 6 hex chars)."""

@@ -62,6 +62,12 @@ notify:
   # Telegram is pinged only when a run finds something new.
   telegram_bot_token: ${TELEGRAM_BOT_TOKEN}
   telegram_chat_id: ${TELEGRAM_CHAT_ID}
+  # "🆘 Send to tech": the chat of whoever fixes things for you (for Setup customers,
+  # the person who installed Vigil). `vigil telegram-setup --tech` fills it in.
+  # Empty = no Send to tech button.
+  tech_chat_id: ${TELEGRAM_TECH_CHAT_ID}
+  tech_name: your tech          # shown as "Sent to <tech_name>"
+  # org_contact_name: Giulia    # sender name for the tech when Telegram gives none
   # Email alerts, also only on news. Enable by filling smtp_host + email_from +
   # email_to. Gmail example: smtp_host smtp.gmail.com, smtp_port 587, smtp_user
   # your address, smtp_password a Google App Password (needs 2-step verification).

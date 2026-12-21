@@ -11,6 +11,10 @@ Telegram account). Everything after that is done here:
 3. the token and chat id go into a `.env` next to the config (mode 600), and
    vigil.yaml is pointed at ${TELEGRAM_BOT_TOKEN} / ${TELEGRAM_CHAT_ID}.
 
+With `--tech` the same flow binds the tech's chat instead (the person who receives
+"Send to tech" requests, who opens the link on their own phone): it is saved as
+TELEGRAM_TECH_CHAT_ID and vigil.yaml gets `notify.tech_chat_id: ${TELEGRAM_TECH_CHAT_ID}`.
+
 The token is never printed, and errors never contain it.
 """
 
@@ -32,6 +36,9 @@ from .telegram import TelegramError, _call
 TOKEN_RE = re.compile(r"\A\d{5,16}:[A-Za-z0-9_-]{30,64}\Z")
 TOKEN_PLACEHOLDER = "${TELEGRAM_BOT_TOKEN}"
 CHAT_PLACEHOLDER = "${TELEGRAM_CHAT_ID}"
+TECH_PLACEHOLDER = "${TELEGRAM_TECH_CHAT_ID}"
+OWNER_KEYS = {"telegram_bot_token": TOKEN_PLACEHOLDER, "telegram_chat_id": CHAT_PLACEHOLDER}
+TECH_KEYS = {"tech_chat_id": TECH_PLACEHOLDER}
 DEFAULT_WAIT = 120          # seconds to wait for the user to press Start
 LONG_POLL = 25              # seconds per getUpdates request
 
@@ -190,6 +197,17 @@ def wait_for_chats(client: httpx.Client, token: str, bot_username: str, code: st
     return list(chats.values())
 
 
+def send_tech_test(client: httpx.Client, token: str, chat_id: str, scope: str) -> None:
+    text = (f"✅ <b>You are connected as the tech for {html.escape(scope, quote=False)}.</b>\n"
+            "When they tap 🆘 Send to tech on a Vigil alert, it arrives here with "
+            "👍 I'll handle it and ✅ Resolved buttons.")
+    try:
+        _call(client, token, "sendMessage",
+              {"chat_id": chat_id, "text": text, "parse_mode": "HTML"})
+    except TelegramError as exc:
+        raise SetupError(f"Could not send the test message ({exc}).") from None
+
+
 def send_test(client: httpx.Client, token: str, chat_id: str, scope: str) -> None:
     text = (f"✅ <b>Vigil is connected.</b>\nAlerts for {html.escape(scope, quote=False)} "
             "will arrive here.\n\nReply /open any time to see open findings "
@@ -231,28 +249,29 @@ def write_env(path: Path, values: dict[str, str]) -> None:
     os.chmod(path, 0o600)
 
 
-def _notify_ok(raw: object) -> bool:
+def _notify_ok(raw: object, want: dict[str, str] | None = None) -> bool:
     notify = (raw or {}).get("notify") if isinstance(raw, dict) else None
     return (isinstance(notify, dict)
-            and notify.get("telegram_bot_token") == TOKEN_PLACEHOLDER
-            and str(notify.get("telegram_chat_id")) == CHAT_PLACEHOLDER)
+            and all(str(notify.get(k)) == v for k, v in (want or OWNER_KEYS).items()))
 
 
-def ensure_yaml(path: Path) -> str:
-    """Point notify.telegram_* at the .env variables. Returns what happened:
+def ensure_yaml(path: Path, want: dict[str, str] | None = None) -> str:
+    """Point notify.telegram_* (or the keys in `want`, e.g. TECH_KEYS) at the .env
+    variables. Returns what happened:
 
     "ok" (already so), "updated", "missing" (no config file) or "manual" (could not
     edit it safely; nothing was written).
     """
     if not path.exists():
         return "missing"
+    want = dict(want or OWNER_KEYS)
     text = path.read_text()
     try:
-        if _notify_ok(yaml.safe_load(text)):
+        if _notify_ok(yaml.safe_load(text), want):
             return "ok"
     except yaml.YAMLError:
         return "manual"
-    want = {"telegram_bot_token": TOKEN_PLACEHOLDER, "telegram_chat_id": CHAT_PLACEHOLDER}
+    keys_re = "|".join(re.escape(k) for k in want)
     lines = text.splitlines()
     notify_at = next((i for i, ln in enumerate(lines) if re.match(r"notify:\s*(#.*)?$", ln)), None)
     if notify_at is None and any(re.match(r"notify\s*:", ln) for ln in lines):
@@ -270,13 +289,13 @@ def ensure_yaml(path: Path) -> str:
         indent = indent or "  "
         missing = dict(want)
         for i in range(notify_at + 1, end):
-            m = re.match(r"(\s+)(telegram_bot_token|telegram_chat_id)\s*:", lines[i])
+            m = re.match(rf"(\s+)({keys_re})\s*:", lines[i])
             if m and m.group(2) in missing:
                 lines[i] = f"{m.group(1)}{m.group(2)}: {missing.pop(m.group(2))}"
         lines[notify_at + 1:notify_at + 1] = [f"{indent}{k}: {v}" for k, v in missing.items()]
     new = "\n".join(lines) + "\n"
     try:
-        if not _notify_ok(yaml.safe_load(new)):
+        if not _notify_ok(yaml.safe_load(new), want):
             return "manual"
     except yaml.YAMLError:
         return "manual"

@@ -200,6 +200,7 @@ Checked: example.com
 **2 new signal(s)**
 
 🔴 **CVE-2024-21412 exploited in the wild: Microsoft Windows SmartScreen**  (critical, kev-exposure, id 3f9a1c2e)
+   🟥🟥🟥🟥🟥 Act today
    CVE-2024-21412 affects Microsoft Windows, which you declared you run as microsoft:windows.
    CISA lists it as a Known Exploited Vulnerability (added 2024-02-13). It is known to be used in
    ransomware campaigns. EPSS 94.0% chance of exploitation in the next 30 days (percentile 99%).
@@ -208,6 +209,7 @@ Checked: example.com
    https://nvd.nist.gov/vuln/detail/CVE-2024-21412
 
 🟠 **Lookalike domain: example-login.com**  (high, ct-lookalike, id b07d55e1)
+   🟥🟥🟥🟥🟥 Act today
    A certificate was just issued for example-login.com, which imitates example.com and contains a
    phishing keyword. This often precedes a phishing campaign. Monitor it, report it to the registrar
    and CA abuse contacts, warn your helpdesk, and consider a takedown or UDRP complaint.
@@ -249,10 +251,47 @@ one reader per bot).
 **What an alert looks like.** One message per run with something new, written for a phone: a
 header with the severity dot of the worst finding (🔴 critical/high, 🟠 medium, 🟡 low, ⚪ info), the
 number of new signals and your organization, then one short card per finding: a plain-language title
-("Lookalike domain got a certificate"), the domain, CVE or product, one line on why it matters, one
-on what to do, the id and a link. Up to 8 cards (each with its triage buttons) fit in a message; the
-rest are summarised as "+N more". The full detail stays in the Markdown report. Runs with nothing new
-send nothing.
+("Lookalike domain got a certificate"), the domain, CVE or product, an urgency bar, one line on why
+it matters, one on what to do, the id and a link. Up to 8 cards (each with its triage buttons) fit in
+a message, most urgent first; the rest are summarised as "+N more". The full detail stays in the
+Markdown report. Runs with nothing new send nothing.
+
+**The urgency bar** tells you when to look, so you do not have to judge how relevant a finding is:
+
+| Bar | Meaning | When Vigil shows it |
+|---|---|---|
+| 🟥🟥🟥🟥🟥 | Act today | A canary token was used or a decoy saw a known attack tool; an exploited CVE (KEV) that the version check says affects the version you run, or that is used by ransomware, new in KEV or above your EPSS threshold; a lookalike domain that is a typo of yours or carries phishing words; passwords in a recent breach. |
+| 🟧🟧🟧🟧⬜ | Check this week | Other exploited CVEs in software you run (version unknown); a lookalike that only contains your brand; passwords in an older breach; other decoy hits rated high. |
+| 🟨🟨🟨⬜⬜ | Look when you can | A new subdomain in scope; a breach without passwords; medium findings. |
+| 🟨🟨⬜⬜⬜ | Probably fine, just FYI | A new certificate for one of your own names (usually a renewal); low and info findings. |
+
+It is rule based (no AI) and uses only what the finding already carries: source, severity, KEV/EPSS,
+the version check, lookalike vs your own certificate, canary trips. The same bar is in the Markdown
+report and in `vigil findings`. The rules live in one function, `vigil.urgency.urgency()`.
+
+**Not sure what an alert means? Tap 🆘 Send to tech.** If you have someone who fixes things for you,
+connect their Telegram once:
+
+```bash
+vigil telegram-setup --tech -c vigil.yaml
+```
+
+It is the same one-time-link flow, but you send the link to your tech (or they scan the QR code) and
+they press Start on their own phone; their chat id is saved as `TELEGRAM_TECH_CHAT_ID` and
+`notify.tech_chat_id` points at it. For customers of the Setup service, the tech is the person who
+installed Vigil for you. From then on every card has three buttons: **🆘 Send to tech**, **✅ Done**
+(**✅ OK, it's ours** on FYI findings) and **🙈 Not relevant**.
+
+- Tapping **🆘 Send to tech** forwards the card to your tech, headed "🆘 *your organization* asked for
+  help" and "Sent by *your first name* at HH:MM", with short concrete steps and the full detail. The
+  finding becomes `escalated` (`vigil findings --status escalated`), and you see "Sent to *tech*".
+- Your tech has two buttons: **👍 I'll handle it** (you get "✅ *tech* is on it: ...") and
+  **✅ Resolved** (the finding is resolved and you get "✅ Fixed by *tech*: ...").
+- `/open` lists escalated findings too, marked 🆘.
+
+Every step is in the audit log. Owner buttons work only from your chat and the tech's buttons only from
+the tech's chat; taps from anywhere else are ignored. Without `notify.tech_chat_id` the alerts keep the
+two buttons they had before. Set `notify.tech_name` to show a name ("Marco") instead of "your tech".
 
 ## Command reference
 
@@ -267,12 +306,12 @@ send nothing.
 | `vigil scan` | Phase 3: discover subdomains in scope (subfinder, passive), assess exposure if `active_scan` is on (nuclei, active), and prioritise the findings. |
 | `vigil scan --active` | Same, but turn active exposure scanning on for this one run; only in-scope hosts are probed. |
 | `vigil sensor` | Phase 4: run the HTTP decoy server (honeypot + canary tokens); decoy hits become `deception` findings (CRITICAL for canary trips and known scanners, HIGH or MEDIUM otherwise) in the normal report/alert pipeline. Never blocks on its own. |
-| `vigil findings` | List open findings with their id (short fingerprint), severity, status and title. `--status resolved\|ignored\|all` shows the others. |
+| `vigil findings` | List open findings with their id (short fingerprint), urgency bar, severity, status and title. `--status escalated\|resolved\|ignored\|all` shows the others. |
 | `vigil findings resolve <id>` | Mark a finding as resolved (you fixed it). `--note TEXT` records why. |
 | `vigil findings ignore <id>` | Mark a finding as not relevant (it does not concern you). `--note TEXT` records why. |
 | `vigil findings reopen <id>` | Put a resolved or ignored finding back to open. |
-| `vigil telegram-setup` | Connect Telegram: check the bot token, bind the chat that opens a one-time link, save token and chat id to `.env`. See [Telegram](#telegram). |
-| `vigil telegram-listen` | Long-running: apply taps on the Telegram alert buttons, and answer `/open` in the configured chat. See [Triage](#triage). |
+| `vigil telegram-setup` | Connect Telegram: check the bot token, bind the chat that opens a one-time link, save token and chat id to `.env`. `--tech` binds your tech's chat for the 🆘 Send to tech button instead. See [Telegram](#telegram). |
+| `vigil telegram-listen` | Long-running: apply taps on the Telegram alert buttons (yours and your tech's), and answer `/open` in the configured chat. See [Triage](#triage). |
 | `vigil audit` | Verify the hash-chained audit log has not been edited. |
 
 Global options: `--config / -c PATH` (or `VIGIL_CONFIG`) points at the config file; `VIGIL_STATE_DIR`
@@ -286,6 +325,7 @@ do not run, would otherwise stay on your list forever. Every finding has a statu
 - `open`: new, still to look at (the default).
 - `resolved`: you fixed it.
 - `ignored`: it does not concern you ("not relevant").
+- `escalated`: you sent it to your tech from Telegram ("🆘 Send to tech"); it stays on `/open`.
 
 The id is the first 8 characters of the finding's fingerprint, shown in the report, in
 `vigil findings` and on the Telegram buttons. Any unique prefix of 6 or more characters works:
@@ -304,8 +344,9 @@ to the hash-chained audit log (action `finding.status`, with the old and new sta
 the note), so `vigil audit` covers triage too.
 
 **From Telegram.** Alerts sent to Telegram carry two buttons per finding, "✅ Resolved" and
-"🙈 Not relevant", for up to 8 findings per message (manage the rest with `vigil findings`). For the
-buttons to do something, run the listener next to your scheduled `vigil watch`:
+"🙈 Not relevant" (three with a tech chat: "🆘 Send to tech", "✅ Done", "🙈 Not relevant", see
+[Telegram](#telegram)), for up to 8 findings per message (manage the rest with `vigil findings`). For
+the buttons to do something, run the listener next to your scheduled `vigil watch`:
 
 ```bash
 vigil telegram-listen -c vigil.yaml
@@ -313,8 +354,9 @@ vigil telegram-listen -c vigil.yaml
 
 It long-polls the Telegram Bot API (no inbound port, no webhook) and keeps its position in
 `<state dir>/telegram.offset`. It acts only on button taps coming from the configured
-`telegram_chat_id`, checks the button data against a strict pattern, and the only thing a tap can do
-is change a finding's status; anything else is logged and ignored. After a tap the button row shows
+`telegram_chat_id` (and, for the tech's two buttons, from `tech_chat_id`), checks the button data
+against a strict pattern, and the only things a tap can do are change a finding's status, forward the
+finding to the tech chat and tell you what the tech did; anything else is logged and ignored. After a tap the button row shows
 the new status with a "Reopen" button. Sending `/open` in the same chat replies with the open
 findings. The bot token never appears in its logs. Use a bot that no other program polls: Telegram
 allows one `getUpdates` consumer per bot.
@@ -345,6 +387,9 @@ allows one `getUpdates` consumer per bot.
 | `notify.report_dir` | string | Directory to save each report as a Markdown file. Empty ⇒ stdout only. |
 | `notify.telegram_bot_token` | string | Telegram bot token; with the chat id, sends an alert when there is news. `vigil telegram-setup` fills it in. |
 | `notify.telegram_chat_id` | string | Telegram chat id to send to. |
+| `notify.tech_chat_id` | string | Chat of your tech, for the 🆘 Send to tech button. Use `${TELEGRAM_TECH_CHAT_ID}`; `vigil telegram-setup --tech` fills it in. Empty ⇒ no button. |
+| `notify.tech_name` | string | How the tech is named in buttons and messages ("Sent to Marco"). Default `your tech`. |
+| `notify.org_contact_name` | string | Name shown to the tech as the sender when Telegram gives no first name. Optional. |
 | `notify.smtp_host` / `smtp_port` | string / int | SMTP server for email alerts (e.g. `smtp.gmail.com` / `587`). |
 | `notify.smtp_user` / `smtp_password` | string | SMTP login. For Gmail use a Google App Password. Use `${SMTP_USER}` / `${SMTP_PASSWORD}`. |
 | `notify.smtp_starttls` | bool | Use STARTTLS (default true). |

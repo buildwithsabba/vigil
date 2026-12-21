@@ -1,0 +1,65 @@
+# Runs vigil code-check on the checked-out repository and uploads the result to GitHub
+# code scanning. Offline: the scan makes no network calls (installing Vigil and uploading
+# the SARIF file are the only network steps). Your code never leaves the runner except as
+# the SARIF results GitHub stores for your repository.
+#
+#   permissions: { contents: read, security-events: write }
+#   steps:
+#     - uses: actions/checkout@<sha>
+#     - uses: buildwithsabba/vigil/action/code-check@<tag>
+#       with: { fail-on: "5" }
+name: Vigil code-check
+description: Offline check of your own code for common security mistakes, as SARIF.
+inputs:
+  path:
+    description: Directory to check.
+    default: "."
+  fail-on:
+    description: Fail the job when a finding is at or above this urgency (5, 4, 3, 2) or none.
+    default: "5"
+  min-confidence:
+    description: high, medium or low.
+    default: medium
+  upload:
+    description: Upload the SARIF file to GitHub code scanning (needs security-events write).
+    default: "true"
+outputs:
+  sarif:
+    description: Path of the SARIF file.
+    value: ${{ steps.scan.outputs.sarif }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+      with:
+        python-version: "3.12"
+    - name: Install Vigil (this action's own version)
+      shell: bash
+      run: python -m pip install --quiet "${GITHUB_ACTION_PATH}/../.."
+    - name: vigil code-check
+      id: scan
+      shell: bash
+      env:
+        CC_PATH: ${{ inputs.path }}
+        CC_FAIL_ON: ${{ inputs.fail-on }}
+        CC_MIN_CONF: ${{ inputs.min-confidence }}
+      run: |
+        out="${RUNNER_TEMP}/vigil-code-check.sarif"
+        echo "sarif=${out}" >> "$GITHUB_OUTPUT"
+        set +e
+        vigil code-check "$CC_PATH" --format sarif --output "$out" \
+          --min-confidence "$CC_MIN_CONF" --fail-on "$CC_FAIL_ON"
+        echo "exit=$?" >> "$GITHUB_OUTPUT"
+    - name: Upload SARIF
+      if: ${{ inputs.upload == 'true' && always() }}
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif }}
+        category: vigil-code-check
+    - name: Apply fail-on
+      shell: bash
+      env:
+        CC_EXIT: ${{ steps.scan.outputs.exit }}
+      run: |
+        if [ "$CC_EXIT" = "1" ]; then echo "vigil code-check: findings at or above fail-on"; exit 1; fi
+        if [ "$CC_EXIT" != "0" ]; then echo "vigil code-check failed (exit $CC_EXIT)"; exit 2; fi

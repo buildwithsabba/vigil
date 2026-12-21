@@ -1,0 +1,14 @@
+# pre-commit hook: check the staged files for common security mistakes (offline).
+# In your .pre-commit-config.yaml:
+#   - repo: https://github.com/buildwithsabba/vigil
+#     rev: <tag>
+#     hooks:
+#       - id: vigil-code-check
+- id: vigil-code-check
+  name: vigil code-check (staged files)
+  description: Offline check of staged files for common security mistakes; blocks only urgency 5.
+  entry: vigil code-check --staged --fail-on 5
+  language: python
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit]

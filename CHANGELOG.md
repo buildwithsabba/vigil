@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`vigil code-check`.** Offline check of your own repository for common security mistakes: payment
+  webhooks without signature verification, prices from the client, success pages that grant
+  purchases, Supabase tables without RLS and always-true policies, the `service_role` key in browser
+  code, hardcoded secrets and secrets behind public env prefixes, committed `.env` files, routes and
+  Edge Functions without auth, browser-only admin checks, roles from user metadata, unverified JWTs,
+  fallback JWT secrets, unsanitised raw HTML, permissive CORS, and locked dependencies with known
+  advisories (from a local OSV index built by `vigil code-check update-db`). Markdown, JSON and
+  SARIF 2.1.0 output, `--fail-on`, baseline and `--new-only`, `--staged` / `--changed`, inline
+  `vigil-ignore RULE: reason`, `.vigilignore`. Findings use the urgency bar, capped by rule
+  confidence. Secret values are redacted everywhere. A `code_check:` block in `vigil.yaml` makes
+  `vigil watch` check configured paths, alert once per run on new findings and auto-resolve fixed
+  ones (audit-logged). Includes a pre-commit hook (`vigil-code-check`) and a GitHub composite action
+  (`action/code-check`). Rule list: `docs/code-check/rules.md`.
+
 - **Urgency bar.** Every finding gets a level from 🟥🟥🟥🟥🟥 "Act today" to 🟨🟨⬜⬜⬜ "Probably fine,
   just FYI", shown under the object line of each Telegram card, in the Markdown report and in
   `vigil findings`. Rule based (no AI), from data the finding already has: source, severity,

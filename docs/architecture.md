@@ -25,6 +25,10 @@ SQLite file.
 | Honeypot (Phase 4) | `sensor/honeypot.py` | The HTTP decoy server (the **sink**). Turns each request into a `HitEvent`, runs `CanaryStore.match()` over its path/query/body to tag canary trips (`kind="canary"`, `canary_id`), and hands the event to the detector. |
 | Detect (Phase 4) | `sensor/detect.py` | `classify()` reads a `HitEvent` plus recent history from that IP and returns a `Verdict`; a confident verdict becomes a CRITICAL `deception` Finding for the normal pipeline. |
 | Canary (Phase 4) | `sensor/canary.py` | `CanaryStore`: mints canary tokens (`secrets.token_urlsafe`), persists them to a JSON registry (survives restarts), and `match()`es a known token embedded in a request path or body. Robust to a missing/corrupt file. |
+| Code check | `codecheck/engine.py` | `check(root, Options)`: walks the repo, detects the stack, runs the rules, applies inline ignores and superseded-SQL filtering, groups matches into one `Finding` per rule and file (source `code-check`, key `RULE:path:anchor`). Offline. |
+| Code check walker | `codecheck/walker.py`, `stack.py` | Git-aware file list (tracked + untracked not ignored, `--staged`, `--changed`), `.vigilignore`, size/binary/minified skips; stack detection and client/server file classification with one-level import resolution. |
+| Code check rules | `codecheck/rules.py`, `rules/*.yaml`, `checks.py` | YAML pattern rules (regex with `all`/`any`/`not`, `inside-file`, `near`, client/server scope, config helpers) with mandatory bad/good examples, plus Python checks for SQL migrations (`sql_migrations.py`), auth handlers, secrets (`redact.py`) and lockfiles (`lockfiles.py` + `osv.py`). |
+| Code check output | `codecheck/output.py`, `baseline.py`, `pipeline.py`, `cli.py` | Markdown/JSON/SARIF rendering (all passed through `redact.scrub`), baseline fingerprints, recording into State with auto-resolve on full scans, and the `vigil code-check` commands. `update-db` is the only networked step (public OSV + KEV). |
 
 ## Data flow
 

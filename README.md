@@ -45,6 +45,7 @@ something new.
 
 - [Why](#why)
 - [What it checks](#what-it-checks)
+- [Code check (your own code)](#code-check-your-own-code)
 - [Quickstart](#quickstart)
 - [Example report](#example-report)
 - [Command reference](#command-reference)
@@ -76,6 +77,54 @@ or cheap public signals for you, restricted to assets you can prove are yours.
 
 A source whose settings are missing (no products declared, no HIBP key) is skipped, not failed.
 Each finding is reported once; later runs only report what is new. Run `vigil sources` to list them.
+
+## Code check (your own code)
+
+`vigil code-check [PATH]` looks through your own repository, on your machine, for common security
+mistakes that cost small companies money and data. It runs offline: the scan makes no network calls
+and your code is not uploaded anywhere. It is a set of rules (regular expressions plus a few checks
+written in Python), not AI.
+
+```bash
+vigil code-check .                       # Markdown report, grouped by urgency
+vigil code-check . --format sarif -o vigil.sarif
+vigil code-check . --fail-on 5           # exit 1 if anything is "Act today"
+vigil code-check update-db               # optional: download the public OSV data for DEP-001
+```
+
+What the rules look for (full list with fixes: [docs/code-check/rules.md](docs/code-check/rules.md),
+or `vigil code-check rules`):
+
+| Area | Examples |
+|---|---|
+| Payments | Stripe / Lemon Squeezy / Paddle / PayPal webhooks that never verify the signature; prices taken from the request; "success" pages that grant the purchase |
+| Supabase | Tables without Row Level Security, policies that let everyone in (`using (true)`), the `service_role` key in browser code |
+| Secrets | Provider keys written in code, secrets behind `NEXT_PUBLIC_` / `VITE_` variables, committed `.env` files |
+| Auth | API routes and Edge Functions without an auth check, admin checks only in the browser, roles read from user-editable metadata, JWTs decoded without verification, fallback JWT secrets |
+| Web | `dangerouslySetInnerHTML` / `v-html` without a sanitizer, CORS that reflects any origin with credentials |
+| Dependencies | Locked versions with known advisories, from a local copy of [OSV](https://osv.dev) |
+
+Every finding has a fix, a confidence (high, medium, low) and an urgency from 🟥🟥🟥🟥🟥 "Act today" to
+🟨🟨⬜⬜⬜ "FYI". Medium-confidence rules are capped at urgency 4 and low-confidence ones at 3, so a guess
+never shows up as "Act today". Secret values are never printed: reports show the provider, the first
+4 characters and the length.
+
+- **Baseline:** `--update-baseline` accepts today's findings (fingerprints only, in
+  `.vigil/code-check-baseline.json`, safe to commit); `--new-only` then shows only new ones.
+- **Ignoring a match:** a comment `vigil-ignore PAY-006: price comes from our DB` on the line or the line
+  above. An ignore without a reason is itself reported.
+- **Excluding paths:** `.vigilignore` (gitignore syntax) or `code_check.exclude` in `vigil.yaml`.
+- **Pre-commit:** add the `vigil-code-check` hook from this repository (checks staged files, blocks only
+  urgency 5).
+- **GitHub:** `uses: buildwithsabba/vigil/action/code-check@<tag>` uploads SARIF to code scanning.
+- **Alerts:** with a `code_check:` block in `vigil.yaml`, `vigil watch` checks the listed paths, sends
+  one Telegram/email summary of new findings with the usual triage buttons, and marks findings that no
+  longer match as resolved (audit-logged). `vigil code-check --notify` does the same once.
+
+Limits, stated plainly: code-check is a set of heuristics. It reads one or two levels of imports, not
+your whole program, so it misses bugs that span many files and flags some code that is safe for a
+reason it cannot see. It checks the patterns listed above and nothing else. **No findings does not mean
+no vulnerabilities.** It complements GitHub code scanning and Dependabot rather than replacing them.
 
 ## Quickstart
 
@@ -313,6 +362,9 @@ two buttons they had before. Set `notify.tech_name` to show a name ("Marco") ins
 | `vigil telegram-setup` | Connect Telegram: check the bot token, bind the chat that opens a one-time link, save token and chat id to `.env`. `--tech` binds your tech's chat for the 🆘 Send to tech button instead. See [Telegram](#telegram). |
 | `vigil telegram-listen` | Long-running: apply taps on the Telegram alert buttons (yours and your tech's), and answer `/open` in the configured chat. See [Triage](#triage). |
 | `vigil audit` | Verify the hash-chained audit log has not been edited. |
+| `vigil code-check [PATH]` | Check your own code for common security mistakes, offline. `--format md\|json\|sarif`, `--output`, `--min-confidence`, `--fail-on`, `--baseline`, `--update-baseline`, `--new-only`, `--staged`, `--changed REF`, `--rules`, `--notify`. Exit 0 ok, 1 findings at or above `--fail-on`, 2 error. See [Code check](#code-check-your-own-code). |
+| `vigil code-check rules` | List the rules (`--stack supabase`, `--format md`). |
+| `vigil code-check update-db` | Download the public OSV advisories (and CISA KEV) into a local index for DEP-001. The only code-check command that uses the network. |
 
 Global options: `--config / -c PATH` (or `VIGIL_CONFIG`) points at the config file; `VIGIL_STATE_DIR`
 overrides where state is kept (default `.vigil`).

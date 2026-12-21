@@ -77,3 +77,17 @@ notify:
   smtp_password: ${SMTP_PASSWORD}
   email_from: ""
   email_to: ""              # one address, or several separated by commas
+
+# Optional: check your own code for common security mistakes on every `vigil watch`
+# (offline; your code is not uploaded). New findings arrive as one Telegram/email summary;
+# findings that no longer match are marked resolved. Empty or missing = off.
+# `vigil code-check PATH` works without this block. See README "Code check".
+# code_check:
+#   paths:
+#     - ~/code/my-app
+#   name: my-app                 # how the repo is named in alerts (default: git remote or folder)
+#   min_confidence: medium       # high | medium | low
+#   exclude:                     # extra paths to skip, gitignore-style (also: .vigilignore)
+#     - legacy/**
+#   auth_helpers: [requireUser]  # your own auth functions, so routes using them count as checked
+#   webhook_verifiers: []        # your own webhook signature checks

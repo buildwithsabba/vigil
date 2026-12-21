@@ -238,10 +238,11 @@ def test_send_alert_error_hides_token():
 def test_deliver_passes_findings(monkeypatch):
     seen = {}
     monkeypatch.setattr(notify, "send_alert",
-                        lambda token, chat, text, findings: seen.update(findings=findings))
+                        lambda token, chat, text, findings, **kw: seen.update(findings=findings, **kw))
     cfg = NotifyConfig(telegram_bot_token=TOKEN, telegram_chat_id=CHAT)
-    done = notify.deliver("x", cfg, has_news=True, findings=[_f("a")])
+    done = notify.deliver("x", cfg, has_news=True, findings=[_f("a")], org="Acme")
     assert "telegram" in done and [f.key for f in seen["findings"]] == ["a"]
+    assert seen["org"] == "Acme"
 
 
 # --- Telegram: listener -----------------------------------------------------------------

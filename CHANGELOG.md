@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`vigil telegram-setup`.** Connects Telegram without looking up a chat id: checks the bot token
+  with getMe (hidden input or `$TELEGRAM_BOT_TOKEN`), prints one-time deep links
+  (`t.me/<bot>?start=<code>` / `?startgroup=<code>`) and binds only the chat that sends that code,
+  sends a test message, writes `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` to a `.env` next to the
+  config (mode 600) and points `vigil.yaml` at them. Options `--env-file`, `--no-test`, `--wait`, and
+  `--any-chat` (pick from the chats that wrote to the bot). The token is never printed.
+- `${VAR}` values in `vigil.yaml` are also read from a `.env` next to the config when the
+  environment does not set them (the environment still wins).
+
+### Changed
+
+- **Telegram alerts are redesigned for phones.** HTML messages with a header (worst-severity dot,
+  count, organization), one compact card per finding (plain-language title, the domain/CVE/product,
+  why it matters, what to do, id, link) and a footer. All dynamic text is HTML-escaped and messages
+  stay within Telegram's 4096-character limit ("+N more" for the rest). The triage buttons and their
+  callback data are unchanged. The `/open` reply uses the same style. Severity dots on Telegram are
+  now 🔴 critical/high, 🟠 medium, 🟡 low, ⚪ info.
+
 ## [0.2.1] - 2026-12-21
 
 ### Changed

@@ -69,11 +69,44 @@ class Config:
     state_dir: Path = Path(".vigil")
 
 
-def _env(value: str) -> str:
-    """Allow `${VAR}` in yaml so secrets stay out of the file."""
+def _env(value: str, fallback: dict[str, str] | None = None) -> str:
+    """Allow `${VAR}` in yaml so secrets stay out of the file.
+
+    The process environment wins; `fallback` (the `.env` next to the config) fills
+    in variables the environment does not set.
+    """
     if isinstance(value, str) and value.startswith("${") and value.endswith("}"):
-        return os.environ.get(value[2:-1], "")
+        name = value[2:-1]
+        if name in os.environ:
+            return os.environ[name]
+        return (fallback or {}).get(name, "")
     return value or ""
+
+
+def read_dotenv(path: str | Path) -> dict[str, str]:
+    """Parse a simple `.env` file (KEY=VALUE lines, `#` comments, optional quotes).
+
+    Only used to resolve `${VAR}` references; nothing is put into os.environ.
+    """
+    out: dict[str, str] = {}
+    try:
+        text = Path(path).read_text()
+    except (OSError, UnicodeDecodeError):
+        return out
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        key = key.strip()
+        if key.startswith("export "):
+            key = key[len("export "):].strip()
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+            val = val[1:-1]
+        if key:
+            out[key] = val
+    return out
 
 
 def _non_negative_int(value, name: str) -> int:
@@ -104,12 +137,18 @@ def _product(raw) -> Product:
 
 def load(path: str | Path) -> Config:
     raw = yaml.safe_load(Path(path).read_text()) or {}
+    # `vigil telegram-setup` (and people) keep secrets in a .env next to the config.
+    dotenv = read_dotenv(Path(path).parent / ".env")
+
+    def env(value: str) -> str:
+        return _env(value, dotenv)
+
     domains = [d.strip().lower().rstrip(".") for d in raw.get("domains", []) if d]
     if not domains:
         raise ValueError("vigil.yaml must list at least one domain under `domains`")
     notify = raw.get("notify", {}) or {}
     prio = raw.get("prioritize", {}) or {}
-    prio_key = _env(prio.get("api_key", "${ANTHROPIC_API_KEY}"))
+    prio_key = env(prio.get("api_key", "${ANTHROPIC_API_KEY}"))
     return Config(
         organization=raw.get("organization", "my-org"),
         domains=domains,
@@ -118,16 +157,16 @@ def load(path: str | Path) -> Config:
         or [d.split(".")[0] for d in domains],
         epss_threshold=float(raw.get("epss_threshold", 0.1)),
         kev_max_age_days=_non_negative_int(raw.get("kev_max_age_days", 0), "kev_max_age_days"),
-        hibp_api_key=_env(raw.get("hibp_api_key", "")),
+        hibp_api_key=env(raw.get("hibp_api_key", "")),
         active_scan=bool(raw.get("active_scan", False)),
         notify=NotifyConfig(
-            telegram_bot_token=_env(notify.get("telegram_bot_token", "")),
-            telegram_chat_id=_env(notify.get("telegram_chat_id", "")),
+            telegram_bot_token=env(notify.get("telegram_bot_token", "")),
+            telegram_chat_id=env(notify.get("telegram_chat_id", "")),
             report_dir=notify.get("report_dir", ""),
             smtp_host=notify.get("smtp_host", ""),
             smtp_port=int(notify.get("smtp_port", 587)),
-            smtp_user=_env(notify.get("smtp_user", "")),
-            smtp_password=_env(notify.get("smtp_password", "")),
+            smtp_user=env(notify.get("smtp_user", "")),
+            smtp_password=env(notify.get("smtp_password", "")),
             smtp_starttls=bool(notify.get("smtp_starttls", True)),
             email_from=notify.get("email_from", ""),
             email_to=notify.get("email_to", ""),

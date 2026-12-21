@@ -114,6 +114,7 @@ class SensorSink:
         text = (f"# Vigil sensor alert\n\n🔴 {finding.title} (id {short_fp(finding.fingerprint)})"
                 f"\n\n{finding.detail}\n")
         try:
-            deliver(text, self.config.notify, has_news=True, findings=[finding])
+            deliver(text, self.config.notify, has_news=True, findings=[finding],
+                    org=self.config.organization)
         except Exception:
             pass   # an alert failure must never take the sensor down

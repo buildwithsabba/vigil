@@ -13,7 +13,7 @@ from .telegram import send_alert
 
 
 def deliver(text: str, cfg: NotifyConfig, has_news: bool,
-            findings: list[Finding] | None = None) -> list[str]:
+            findings: list[Finding] | None = None, org: str = "") -> list[str]:
     """Deliver a report. `findings` (the new, open ones) get triage buttons on Telegram."""
     done = ["stdout"]
     print(text)
@@ -25,7 +25,7 @@ def deliver(text: str, cfg: NotifyConfig, has_news: bool,
         done.append(str(d / name))
     # Push channels only fire when there is something new, so quiet days stay quiet.
     if has_news and cfg.telegram_bot_token and cfg.telegram_chat_id:
-        send_alert(cfg.telegram_bot_token, cfg.telegram_chat_id, text, findings)
+        send_alert(cfg.telegram_bot_token, cfg.telegram_chat_id, text, findings, org=org)
         done.append("telegram")
     if has_news and cfg.email_enabled:
         _send_email(text, cfg)

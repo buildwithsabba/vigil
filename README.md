@@ -189,7 +189,8 @@ block or prevent attacks, and offers no guarantee of complete protection. Networ
 ## Example report
 
 `vigil watch` prints Markdown to the terminal, writes a copy under `reports/` if `report_dir` is set,
-and sends it to Telegram if configured. A run with findings looks like this:
+and sends an alert to Telegram if configured (see [Telegram](#telegram)). A run with findings looks
+like this:
 
 ```markdown
 # Vigil · my-company · 2026-12-20
@@ -218,6 +219,41 @@ _Mark one handled with `vigil findings resolve <id>` or `vigil findings ignore <
 When nothing changed since the last run, the report ends with `Nothing new since the last run. ✅`, and
 Telegram is left alone so you are only pinged when there is something to look at.
 
+## Telegram
+
+**Set up in 2 minutes:**
+
+```bash
+vigil telegram-setup -c vigil.yaml
+```
+
+1. It tells you to open @BotFather in Telegram, send `/newbot` and copy the token. Only you can do
+   this step, from your own Telegram account. Paste the token (input is hidden, or set
+   `TELEGRAM_BOT_TOKEN`); Vigil checks it with Telegram and shows the bot's @username.
+2. It prints two one-time links, `https://t.me/<bot>?start=<code>` (alerts to you) and
+   `https://t.me/<bot>?startgroup=<code>` (alerts to a group, for example the office one), plus a QR
+   code if the optional `qrcode` package is installed. Open one and press Start. Vigil connects
+   **only** the chat that sends that random code, so nobody else who writes to the bot can end up
+   receiving your alerts. No chat id to look up.
+3. It sends a test message ("✅ Vigil is connected...") and saves `TELEGRAM_BOT_TOKEN` and
+   `TELEGRAM_CHAT_ID` to a `.env` next to the config (created if missing, mode 600, other lines kept),
+   and points `notify.telegram_bot_token` / `notify.telegram_chat_id` in `vigil.yaml` at
+   `${TELEGRAM_BOT_TOKEN}` / `${TELEGRAM_CHAT_ID}`. The token is never printed.
+
+Options: `--env-file PATH` (where to save), `--no-test` (skip the test message), `--wait SECONDS`
+(default 120), and `--any-chat`, a fallback without the link that lets you pick from the chats that
+wrote to the bot. Vigil reads a `.env` next to `vigil.yaml` for `${VAR}` values the environment does
+not set, so nothing else is needed. Stop `vigil telegram-listen` while you run setup (Telegram allows
+one reader per bot).
+
+**What an alert looks like.** One message per run with something new, written for a phone: a
+header with the severity dot of the worst finding (🔴 critical/high, 🟠 medium, 🟡 low, ⚪ info), the
+number of new signals and your organization, then one short card per finding: a plain-language title
+("Lookalike domain got a certificate"), the domain, CVE or product, one line on why it matters, one
+on what to do, the id and a link. Up to 8 cards (each with its triage buttons) fit in a message; the
+rest are summarised as "+N more". The full detail stays in the Markdown report. Runs with nothing new
+send nothing.
+
 ## Command reference
 
 | Command | What it does |
@@ -235,6 +271,7 @@ Telegram is left alone so you are only pinged when there is something to look at
 | `vigil findings resolve <id>` | Mark a finding as resolved (you fixed it). `--note TEXT` records why. |
 | `vigil findings ignore <id>` | Mark a finding as not relevant (it does not concern you). `--note TEXT` records why. |
 | `vigil findings reopen <id>` | Put a resolved or ignored finding back to open. |
+| `vigil telegram-setup` | Connect Telegram: check the bot token, bind the chat that opens a one-time link, save token and chat id to `.env`. See [Telegram](#telegram). |
 | `vigil telegram-listen` | Long-running: apply taps on the Telegram alert buttons, and answer `/open` in the configured chat. See [Triage](#triage). |
 | `vigil audit` | Verify the hash-chained audit log has not been edited. |
 
@@ -306,7 +343,7 @@ allows one `getUpdates` consumer per bot.
 | `prioritize.model` | string | Claude model id. Default `claude-sonnet-5-5`; `claude-haiku-5-5` is cheaper, `claude-opus-5-5` strongest. |
 | `prioritize.top_n` | int | How many findings the model is asked to rank. Default `5`. |
 | `notify.report_dir` | string | Directory to save each report as a Markdown file. Empty ⇒ stdout only. |
-| `notify.telegram_bot_token` | string | Telegram bot token; with the chat id, sends the report when there is news. |
+| `notify.telegram_bot_token` | string | Telegram bot token; with the chat id, sends an alert when there is news. `vigil telegram-setup` fills it in. |
 | `notify.telegram_chat_id` | string | Telegram chat id to send to. |
 | `notify.smtp_host` / `smtp_port` | string / int | SMTP server for email alerts (e.g. `smtp.gmail.com` / `587`). |
 | `notify.smtp_user` / `smtp_password` | string | SMTP login. For Gmail use a Google App Password. Use `${SMTP_USER}` / `${SMTP_PASSWORD}`. |

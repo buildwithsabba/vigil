@@ -14,10 +14,12 @@ appears in log lines: errors are logged by type and HTTP status only.
 
 from __future__ import annotations
 
+import html
 import logging
 import os
 import re
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -40,10 +42,13 @@ ACTION_STATUS = {"r": "resolved", "i": "ignored", "o": "open"}
 STATUS_ACTION = {v: k for k, v in ACTION_STATUS.items()}
 OPEN_CMD_RE = re.compile(r"\A/open(@[A-Za-z0-9_]{1,64})?\Z")
 
-ICON = {
-    Severity.CRITICAL: "🔴", Severity.HIGH: "🟠", Severity.MEDIUM: "🟡",
-    Severity.LOW: "🔵", Severity.INFO: "⚪",
+# One dot per severity on Telegram: red means "look now".
+DOT = {
+    Severity.CRITICAL: "🔴", Severity.HIGH: "🔴", Severity.MEDIUM: "🟠",
+    Severity.LOW: "🟡", Severity.INFO: "⚪",
 }
+ICON = DOT   # kept for callers of the old name
+MAX_LEN = 4096           # Telegram's limit for one message
 REST_NOTE = "Manage the rest with `vigil findings`."
 
 
@@ -117,16 +122,22 @@ def _call(client: httpx.Client, token: str, method: str, payload: dict,
 
 
 def send_alert(token: str, chat_id: str, text: str, findings: list[Finding] | None = None,
-               client: httpx.Client | None = None) -> None:
-    """Send an alert, with triage buttons for up to MAX_BUTTONS findings."""
+               client: httpx.Client | None = None, org: str = "") -> None:
+    """Send an alert, with triage buttons for up to MAX_BUTTONS findings.
+
+    With findings, the message is the phone-friendly HTML card layout of
+    `format_alert`; `text` (the Markdown report) is only sent, as plain text,
+    when there are no findings to format.
+    """
     findings = findings or []
-    if len(findings) > MAX_BUTTONS:
-        note = f"\n\nButtons cover the first {MAX_BUTTONS} of {len(findings)}. {REST_NOTE}"
-    else:
-        note = ""
-    payload: dict = {"chat_id": chat_id, "text": text[: 4000 - len(note)] + note}
     if findings:
-        payload["reply_markup"] = keyboard([f.fingerprint for f in findings])
+        body, fps = format_alert(findings, org=org)
+        payload: dict = {"chat_id": chat_id, "text": body, "parse_mode": "HTML",
+                         "disable_web_page_preview": True}
+        if fps:
+            payload["reply_markup"] = keyboard(fps)
+    else:
+        payload = {"chat_id": chat_id, "text": _fit(text)}
     own = client is None
     client = client or httpx.Client()
     try:
@@ -136,20 +147,176 @@ def send_alert(token: str, chat_id: str, text: str, findings: list[Finding] | No
             client.close()
 
 
+# --- message formatting (Telegram HTML) -----------------------------------------
+def _tg_len(s: str) -> int:
+    """Length as Telegram counts it (UTF-16 code units), measured on the raw HTML."""
+    return len(s.encode("utf-16-le")) // 2
+
+
+def _fit(s: str, limit: int = MAX_LEN) -> str:
+    while _tg_len(s) > limit:
+        s = s[: max(0, len(s) - (_tg_len(s) - limit) - 1)] + "…"
+    return s
+
+
+def _cut(s: str, n: int) -> str:
+    s = re.sub(r"\s+", " ", str(s or "")).strip()
+    return s if len(s) <= n else s[: n - 1].rstrip() + "…"
+
+
+def _e(s: str, n: int = 300) -> str:
+    """Shorten, then escape: every dynamic string goes through here."""
+    return html.escape(_cut(s, n), quote=False)
+
+
+def _kev_object(f: Finding) -> str:
+    cve, _, rest = f.key.partition(":")
+    # The title carries the vendor's own spelling ("... in the wild: Fortinet FortiOS").
+    marker = "exploited in the wild: "
+    product = (f.title.split(marker, 1)[1] if marker in f.title
+               else rest.replace(":", " ")).strip()
+    return f"{cve} · {product}" if product else cve
+
+
+def _plain(f: Finding) -> tuple[str, str, str, str]:
+    """(plain title, key object, why it matters, what to do) for one finding.
+
+    Plain-language text per source; it restates what the source already says and
+    never adds numbers the finding does not carry. Unknown sources fall back to the
+    finding's own title and the first sentence of its detail.
+    """
+    src = f.source
+    if src == "ct-lookalike" and f.key.startswith("cert:"):
+        return ("New certificate for your domain", f.asset,
+                "A TLS certificate was issued for one of your names. Usually a normal "
+                "renewal or a new service.",
+                "If you did not expect it, find out who requested it.")
+    if src == "ct-lookalike":
+        return ("Lookalike domain got a certificate", f.key,
+                "A name that imitates yours now has an HTTPS certificate. Phishing sites "
+                "often get one shortly before they go live.",
+                "Check it is not yours or a partner's. If not, warn your helpdesk and report "
+                "it to the registrar's abuse contact.")
+    if src == "kev-exposure":
+        return ("Exploited vulnerability in software you run", _kev_object(f),
+                "CISA lists it as actively exploited by attackers.",
+                "Check whether you run an affected version. If so, patch or apply the vendor "
+                "mitigation, then review logs.")
+    if src == "breach-exposure":
+        domain, _, breach = f.key.partition(":")
+        return ("Your accounts appeared in a data breach",
+                f"{domain} · {breach}" if breach else domain,
+                "Leaked addresses attract targeted phishing and password reuse attacks.",
+                "Warn the people involved, reset passwords where needed and enforce MFA.")
+    if src == "deception":
+        canary = "canary" in f.title.lower()
+        return ("Canary token triggered" if canary else "Someone touched your decoy", f.asset,
+                "Nothing legitimate reaches the decoys, so this is reconnaissance or an "
+                "attack in progress.",
+                "If the source is hostile, block it at your firewall or CDN "
+                "(see vigil sensor blocklist).")
+    if src == "discovery":
+        return ("New subdomain discovered", f.asset,
+                "Every new public host widens your attack surface.",
+                "Confirm it should be public, is patched and is in your inventory.")
+    if src == "exposure":
+        return ("Exposure found on your host", f.asset,
+                f.title, "Confirm it, fix it on the host, then re-run vigil scan.")
+    first = re.split(r"(?<=[.!?])\s", (f.detail or "").strip(), maxsplit=1)[0]
+    return (f.title, f.asset, first, "See the report for details.")
+
+
+def _card(f: Finding) -> str:
+    title, obj, why, todo = _plain(f)
+    lines = [f"{DOT[f.severity]} <b>{_e(title, 120)}</b>"]
+    if obj:
+        lines.append(f"<code>{_e(obj, 160)}</code>")
+    if why:
+        lines.append(f"<i>Why it matters:</i> {_e(why, 300)}")
+    if todo:
+        lines.append(f"<i>What to do:</i> {_e(todo, 300)}")
+    tail = f"{f.severity.label} · id <code>{_e(short_fp(f.fingerprint), 24)}</code>"
+    if f.url.startswith(("https://", "http://")):
+        tail += f' · <a href="{html.escape(f.url[:500], quote=True)}">details</a>'
+    lines.append(tail)
+    return "\n".join(lines)
+
+
+def _assemble(head: str, blocks: list[str], foot: str, more: Callable[[int], str],
+              extra: int = 0) -> tuple[str, int]:
+    """Join as many blocks as fit in one message; returns (text, blocks used).
+
+    `more(n)` renders the "+n more" line for blocks left out (plus `extra` items
+    that never had a block).
+    """
+    used: list[str] = []
+    for i, b in enumerate(blocks):
+        left = len(blocks) - i - 1 + extra
+        tail = ([more(left)] if left else []) + [foot]
+        candidate = "\n\n".join([head, *used, b, *tail])
+        if _tg_len(candidate) > MAX_LEN:
+            break
+        used.append(b)
+    left = len(blocks) - len(used) + extra
+    text = "\n\n".join([head, *used, *([more(left)] if left else []), foot])
+    return _fit(text), len(used)
+
+
+def format_alert(findings: list[Finding], org: str = "",
+                 now: datetime | None = None) -> tuple[str, list[str]]:
+    """One run as a Telegram HTML message, plus the fingerprints that get buttons.
+
+    Cards are shown for at most MAX_BUTTONS findings (each card has its button row);
+    the rest are summarised as "+N more". The result never exceeds MAX_LEN.
+    """
+    if not findings:
+        return "", []
+    findings = sorted(findings, key=lambda f: -f.severity)
+    n = len(findings)
+    head = f"{DOT[findings[0].severity]} <b>Vigil · {n} new signal{'s' if n != 1 else ''}</b>"
+    if org and org != "my-org":
+        head += f"\n🏢 {_e(org, 80)}"
+    day = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%d")
+    foot = f"📅 {day} · Reply /open to see open findings"
+    cards = [_card(f) for f in findings[:MAX_BUTTONS]]
+    extra = n - len(cards)
+
+    def more(left: int) -> str:
+        return (f"➕ <b>+{left} more</b>, see the report, /open or "
+                "<code>vigil findings</code>.")
+
+    text, used = _assemble(head, cards, foot, more, extra)
+    return text, [f.fingerprint for f in findings[:used]]
+
+
 def open_findings_text(state: State, limit: int = 30) -> tuple[str, list[str]]:
-    """Text for `/open`, plus the fingerprints that get buttons."""
+    """HTML for `/open`, plus the fingerprints that get buttons."""
     rows = state.list_findings("open")
     if not rows:
-        return "No open findings. ✅", []
-    lines = [f"{len(rows)} open finding(s):", ""]
+        return "✅ <b>No open findings.</b>", []
+    n = len(rows)
+    head = f"📋 <b>{n} open finding{'s' if n != 1 else ''}</b>"
+    blocks = []
     for r in rows[:limit]:
-        sev = Severity(int(r["severity"]))
-        lines.append(f"{ICON[sev]} {short_fp(r['fingerprint'])}  {r['title']}  ({sev.label})")
-    if len(rows) > limit:
-        lines.append(f"... and {len(rows) - limit} more.")
-    if len(rows) > MAX_BUTTONS:
-        lines += ["", f"Buttons cover the first {MAX_BUTTONS}. {REST_NOTE}"]
-    return "\n".join(lines)[:4000], [r["fingerprint"] for r in rows[:MAX_BUTTONS]]
+        f = Finding(source=r["source"] or "", key=r["key"] or "",
+                    severity=Severity(int(r["severity"])), title=r["title"] or "",
+                    asset=r["asset"] or "")
+        title, obj, _, _ = _plain(f)
+        line = f"{DOT[f.severity]} <b>{_e(title, 120)}</b>"
+        if obj:
+            line += f"\n<code>{_e(obj, 120)}</code>"
+        line += f"\n{f.severity.label} · id <code>{_e(short_fp(r['fingerprint']), 24)}</code>"
+        blocks.append(line)
+    extra = n - len(blocks)
+    foot = (f"Buttons cover the first {MAX_BUTTONS}. "
+            "Manage the rest with <code>vigil findings</code>."
+            if n > MAX_BUTTONS else "Tap a button to triage.")
+
+    def more(left: int) -> str:
+        return f"➕ <b>+{left} more</b>, see <code>vigil findings</code>."
+
+    text, used = _assemble(head, blocks, foot, more, extra)
+    return text, [r["fingerprint"] for r in rows[: min(used, MAX_BUTTONS)]]
 
 
 # --- listener --------------------------------------------------------------------
@@ -243,7 +410,8 @@ class Listener:
                         _safe_id(chat.get("id") if isinstance(chat, dict) else None))
             return "unauthorized"
         body, fps = open_findings_text(self.state)
-        payload: dict = {"chat_id": self.chat_id, "text": body}
+        payload: dict = {"chat_id": self.chat_id, "text": body, "parse_mode": "HTML",
+                         "disable_web_page_preview": True}
         if fps:
             payload["reply_markup"] = keyboard(fps)
         self.api("sendMessage", payload)

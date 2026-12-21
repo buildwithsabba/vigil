@@ -7,9 +7,9 @@ probability of exploitation in the next 30 days, from FIRST.org).
 Only public feeds are read; nothing touches the organisation's systems.
 
 When a product declares a `version` (or `auto`), each match is checked
-against the fixed versions NVD lists for that CVE. A match already fixed in
-the declared version is skipped; anything that cannot be checked is
-reported as before (fail safe).
+against the fixed versions NVD (or, as a fallback, CVE.org) lists for that
+CVE. A match already fixed in the declared version is skipped; anything
+that cannot be checked is reported as before (fail safe).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import httpx
 
-from .. import nvd, versions
+from .. import cveorg, nvd, versions
 from ..config import Product
 from ..models import Finding, Severity
 from .base import Context
@@ -114,14 +114,25 @@ class KevExposure:
         client = self._nvd or nvd.NvdClient(ctx.http, ctx.config.state_dir / "nvd-cache")
         # Newest KEV entries first, so the lookup budget goes to what matters most.
         todo.sort(key=lambda t: str(matches[t[0]][0].get("dateAdded", "")), reverse=True)
+        unchecked = 0
         for i, ver in todo:
             v, p = matches[i]
+            spent = getattr(client, "over_budget", 0)
             vendors = {p.vendor, v.get("vendorProject", "")}
             names = nvd.product_names(p.product, v.get("product", ""))
             a = nvd.assess(client.get(v["cveID"]), ver, vendors, names)
+            if a.status == nvd.UNKNOWN:
+                # NVD down or without a usable range: try the CVE.org record instead.
+                b = cveorg.assess(client.get_cveorg(v["cveID"]), ver, vendors, names)
+                if b.status != nvd.UNKNOWN:
+                    a = b
+                else:
+                    a = nvd.Assessment(nvd.UNKNOWN, f"{a.note} {b.note}")
             out[i] = (a.status, f"Version check: {a.note}")
-        if getattr(client, "over_budget", 0):
-            self.notes.append(f"NVD lookup limit reached: {client.over_budget} KEV match(es) "
+            if getattr(client, "over_budget", 0) > spent and a.status == nvd.UNKNOWN:
+                unchecked += 1
+        if unchecked:
+            self.notes.append(f"Version lookup limit reached: {unchecked} KEV match(es) "
                               "reported without a version check; the next run continues.")
         return out
 

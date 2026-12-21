@@ -13,7 +13,7 @@ domains:
 # and ranked with FIRST EPSS. Use vendor/product names as they appear in KEV.
 # Optional `version`: the version you run (quoted), or `auto` to read it from
 # this machine (macOS: Chrome, Edge, Brave, Firefox, Safari, macOS itself).
-# With a version, Vigil asks NVD which version fixed each matching CVE and skips
+# With a version, Vigil asks NVD (or CVE.org) which version fixed each matching CVE and skips
 # matches already fixed in yours. If the version is unknown or NVD has no data,
 # the match is reported as usual. Set NVD_API_KEY (free) for faster lookups.
 products:

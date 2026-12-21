@@ -39,7 +39,7 @@ def test_chrome_before_fix_is_vulnerable():
     a = assess(record("CVE-2024-3157"), "123.0.6312.86", *CHROME)
     assert a.status == VULNERABLE
     assert a.fixed == "123.0.6312.122"
-    assert "You run 123.0.6312.86" in a.note and "123.0.6312.122" in a.note
+    assert a.note.startswith("You run 123.0.6312.86; fixed in 123.0.6312.122 (per NVD)")
 
 
 def test_exactly_the_fix_is_patched():

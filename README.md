@@ -69,7 +69,7 @@ or cheap public signals for you, restricted to assets you can prove are yours.
 | Source | Signal | Data source | Needs a key? |
 |---|---|---|---|
 | `ct-lookalike` | New TLS certificates for domains that look like yours (typosquats, brand + keyword), plus a LOW notice for each new certificate issued for your own verified domains, so you can confirm it was you or your provider | [crt.sh](https://crt.sh) Certificate Transparency search (lookalikes) and [Cert Spotter](https://sslmate.com/certspotter/) (your own domains) | No |
-| `kev-exposure` | Products you declared that have actively exploited CVEs, ranked by exploitation likelihood. With a declared `version`, matches already fixed in that version are skipped | [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) + [FIRST EPSS](https://www.first.org/epss/), plus the [NVD CVE API](https://nvd.nist.gov/developers/vulnerabilities) for fixed versions when you declare a `version` | No (optional `NVD_API_KEY` raises the NVD rate limit) |
+| `kev-exposure` | Products you declared that have actively exploited CVEs, ranked by exploitation likelihood. With a declared `version`, matches already fixed in that version are skipped | [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) + [FIRST EPSS](https://www.first.org/epss/), plus the [NVD CVE API](https://nvd.nist.gov/developers/vulnerabilities) (and [CVE.org](https://www.cve.org) as a fallback) for fixed versions when you declare a `version` | No (optional `NVD_API_KEY` raises the NVD rate limit) |
 | `breach-exposure` | Accounts on your domains that appear in public data breaches | [Have I Been Pwned](https://haveibeenpwned.com) domain search | Yes: HIBP API key, and the domain verified in your HIBP dashboard |
 
 A source whose settings are missing (no products declared, no HIBP key) is skipped, not failed.
@@ -274,7 +274,9 @@ Environment variables: `VIGIL_STATE_DIR` (see `state_dir`), `NVD_API_KEY` (optio
 
 A KEV entry says a product has an exploited bug, not which of your installs has it. Without a version,
 Vigil reports every match, including bugs fixed years ago. Add a `version` to a product and Vigil checks
-each match against the fixed versions that NVD lists for that CVE:
+each match against the fixed versions that NVD lists for that CVE. When NVD is unreachable or has no
+usable range yet, Vigil reads the CVE.org record instead (the vendor's own `affected` data, plus CISA's
+additions):
 
 ```yaml
 products:
@@ -285,9 +287,11 @@ products:
 
 - **Fixed in your version**: the match is skipped. The report says how many, for example
   `kev-exposure: 2 KEV match(es) skipped: fixed in your version (...)`.
-- **Still vulnerable**: reported as before, and the detail says `You run X; NVD lists the fix in Y`.
-- **Cannot be checked** (NVD has no version range yet, is unreachable, or the version cannot be compared
-  with certainty): reported as before, and the detail says the version could not be checked. Vigil fails
+- **Still vulnerable**: reported as before, and the detail says `You run X; fixed in Y (per NVD)` or
+  `(per CVE.org)`, naming the database that decided.
+- **Cannot be checked** (neither NVD nor CVE.org has a usable version range, both are unreachable, or the
+  version cannot be compared with certainty): reported as before, and the detail says the version could
+  not be checked. Vigil fails
   safe: when in doubt, you get the alert.
 
 `version: auto` reads the installed version locally and never over the network. On macOS it reads the
@@ -297,9 +301,10 @@ Firefox and Safari, and the system version for `apple:macos`. It only looks in `
 version is unknown and the match is reported with a note saying so. `auto` describes the machine Vigil
 runs on, so in Docker or on a server, declare the version by hand.
 
-NVD lookups go to `services.nvd.nist.gov` with only the CVE id. Responses are cached in
-`<state_dir>/nvd-cache/` for 7 days, requests are paced to NVD's limit (5 per 30 seconds without a key),
-and at most 40 CVEs are looked up per run; the rest are reported without a check and picked up by later
+Lookups go to `services.nvd.nist.gov` and, as a fallback, `cveawg.mitre.org` (the CVE.org API), with
+only the CVE id. Responses are cached in `<state_dir>/nvd-cache/` for 7 days (`<CVE>.json` for NVD,
+`<CVE>.cveorg.json` for CVE.org), requests are paced (NVD: 5 per 30 seconds without a key; CVE.org: one
+per second), and at most 40 lookups are made per run across both; the rest are reported without a check and picked up by later
 runs. A free [NVD API key](https://nvd.nist.gov/developers/request-an-api-key) in `NVD_API_KEY` raises
 the limit to 50 per 30 seconds.
 
@@ -321,7 +326,7 @@ Why it's mandatory: the same signals that warn a defender can help an attacker p
 every check to proof of control keeps Vigil a tool for watching your own house, and it is the
 foundation later phases (which will do active checks) depend on. Products are declared, not verified,
 because KEV matching only compares your list against a public catalogue and touches no system. When a
-product has a `version`, Vigil asks the public NVD API about the matching CVE ids only; your version,
+product has a `version`, Vigil asks the public NVD API (or CVE.org) about the matching CVE ids only; your version,
 product list and domains are never sent anywhere.
 
 ## How it works
@@ -400,7 +405,7 @@ contract and the planned multi-agent design for later phases are documented in
   or run with `--user "$(id -u):$(id -g)"`.
 - **KEV alerts for bugs your version already fixes.** Add `version` (or `version: auto` on a Mac) to
   the product; see [Version-aware KEV matching](#version-aware-kev-matching). A detail that says the
-  version could not be checked means NVD had no usable data, so Vigil reported it rather than risk
+  version could not be checked means neither NVD nor CVE.org had usable data, so Vigil reported it rather than risk
   missing a live one.
 - **Lots of lookalike findings.** Lower the noise by setting precise `keywords`, or treat MEDIUM
   findings as "glance" and HIGH as "act".

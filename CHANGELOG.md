@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that version, counting them in the report (`N KEV match(es) skipped: fixed in your version`). Still
   vulnerable matches say `You run X; NVD lists the fix in Y`. When the version is unknown, NVD has no
   usable range, or NVD cannot be reached, the match is reported as before with a note (fail safe).
+- CVE.org fallback for version checks. When NVD is unreachable or has no usable range, Vigil reads the
+  CVE JSON 5 record from the CVE.org API (CNA and ADP `affected` entries, matched by vendor/product or
+  CPE, with `lessThan`, `lessThanOrEqual`, exact versions and `defaultStatus`). The finding detail says
+  which database decided (`per NVD` or `per CVE.org`). Same cache dir (`<CVE>.cveorg.json`), same
+  per-run budget, one request per second.
 - `version: auto` detection on macOS, local only: Info.plist of Google Chrome, Microsoft Edge, Brave,
   Firefox and Safari, and the macOS version. Other platforms report the version as unknown.
 - NVD responses are cached in `<state_dir>/nvd-cache/` for 7 days, requests follow NVD's rate limit

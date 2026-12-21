@@ -22,6 +22,8 @@ import httpx
 from .versions import compare
 
 NVD_API_URL = "https://services.nvd.nist.gov/rest/api/2.0/cves"
+CVEORG_API_URL = "https://cveawg.mitre.org/api/cve/"
+CVEORG_INTERVAL = 1.0       # seconds between CVE.org requests
 CACHE_TTL = 7 * 24 * 3600
 MAX_LOOKUPS = 40            # network lookups per run; beyond that, fail safe
 WINDOW = 30.0               # NVD rate limit window, seconds
@@ -43,29 +45,54 @@ _CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,}$")
 class Assessment:
     status: str                 # PATCHED, VULNERABLE or UNKNOWN
     note: str                   # one sentence for the finding detail
-    fixed: str | None = None    # first fixed version, when NVD gives one
+    fixed: str | None = None    # first fixed version, when the source gives one
+    source: str = "NVD"         # which database decided: "NVD" or "CVE.org"
+
+
+def vulnerable(version: str, fix: str | None, source: str) -> Assessment:
+    if fix:
+        return Assessment(VULNERABLE, f"You run {version}; fixed in {fix} (per {source}). "
+                                      f"Update to {fix} or later.", fix, source)
+    return Assessment(VULNERABLE, f"You run {version}, which is inside a vulnerable range with no "
+                                  f"fixed version given (per {source}).", None, source)
+
+
+def patched(version: str, fix: str | None, source: str) -> Assessment:
+    extra = f", newest fix {fix}" if fix else ""
+    return Assessment(PATCHED, f"You run {version}, outside every vulnerable range "
+                               f"(per {source}{extra}).", fix, source)
 
 
 class NvdClient:
     def __init__(self, http: httpx.Client, cache_dir: Path, *, api_key: str | None = None,
                  max_lookups: int = MAX_LOOKUPS, ttl: float = CACHE_TTL,
-                 url: str | None = None, sleep=time.sleep, clock=time.time):
+                 url: str | None = None, sleep=None, clock=time.time):
         self.http = http
         self.cache_dir = Path(cache_dir)
         self.api_key = os.environ.get("NVD_API_KEY", "") if api_key is None else api_key
         self.max_lookups = max_lookups
         self.ttl = ttl
         self.url = url or os.environ.get("VIGIL_NVD_URL") or NVD_API_URL
-        self.sleep, self.clock = sleep, clock
+        self.sleep = sleep or (lambda secs: time.sleep(secs))
+        self.clock = clock
         self.lookups = 0
         self.over_budget = 0        # CVEs not looked up because the per-run budget was spent
         self._sent: deque[float] = deque()
+        self.cveorg_url = os.environ.get("VIGIL_CVEORG_URL") or CVEORG_API_URL
+        self._last_cveorg = 0.0
 
     def get(self, cve: str) -> dict | None:
         """The NVD record (`vulnerabilities[0].cve`) for one CVE, or None."""
+        return self._cached(cve, f"{cve}.json", self._fetch)
+
+    def get_cveorg(self, cve: str) -> dict | None:
+        """The CVE.org (CVE JSON 5) record for one CVE, or None. Shares cache dir and budget."""
+        return self._cached(cve, f"{cve}.cveorg.json", self._fetch_cveorg)
+
+    def _cached(self, cve: str, filename: str, fetch) -> dict | None:
         if not _CVE_RE.match(cve or ""):
             return None
-        path = self.cache_dir / f"{cve}.json"
+        path = self.cache_dir / filename
         cached = self._read_cache(path)
         if cached is not None and self.clock() - cached[0] < self.ttl:
             return cached[1]
@@ -73,7 +100,7 @@ class NvdClient:
             self.over_budget += 1
             return cached[1] if cached else None    # budget spent: stale beats nothing
         self.lookups += 1
-        fresh = self._fetch(cve)
+        fresh = fetch(cve)
         if fresh is None:
             return cached[1] if cached else None
         self._write_cache(path, fresh)
@@ -90,6 +117,21 @@ class NvdClient:
         except (httpx.HTTPError, ValueError, AttributeError, IndexError, TypeError):
             return None
         return rec if isinstance(rec, dict) and rec.get("id") == cve else None
+
+    def _fetch_cveorg(self, cve: str) -> dict | None:
+        # CVE.org publishes no hard limit for reads; stay polite with one request a second.
+        wait = self._last_cveorg + CVEORG_INTERVAL - self.clock()
+        if self._last_cveorg and wait > 0:
+            self.sleep(wait)
+        self._last_cveorg = self.clock()
+        try:
+            resp = self.http.get(self.cveorg_url + cve)
+            resp.raise_for_status()
+            rec = resp.json()
+            got = rec.get("cveMetadata", {}).get("cveId")
+        except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+            return None
+        return rec if isinstance(rec, dict) and got == cve else None
 
     def _throttle(self) -> None:
         limit = LIMIT_KEY if self.api_key else LIMIT_NO_KEY
@@ -198,16 +240,9 @@ def assess(rec: dict | None, version: str, vendors: set[str], names: set[str]) -
 
     if inside:
         known = [f for f in inside if f]
-        if known:
-            fix = _max_version(known)
-            return Assessment(VULNERABLE, f"You run {version}; NVD lists the fix in {fix}. "
-                                          f"Update to {fix} or later.", fix)
-        return Assessment(VULNERABLE, f"You run {version}, which is inside a vulnerable range "
-                                      "NVD lists, with no fixed version given.")
+        return vulnerable(version, max_version(known) if known else None, "NVD")
     if settled:
-        fix = _max_version(fixes) if fixes else None
-        return Assessment(PATCHED, f"You run {version}, which is outside every vulnerable range "
-                                   "NVD lists" + (f" (newest fix {fix})." if fix else "."), fix)
+        return patched(version, max_version(fixes) if fixes else None, "NVD")
     return Assessment(UNKNOWN, f"You run {version}; NVD's version ranges for this product could "
                                "not be compared with it with certainty, so it is reported to be "
                                "on the safe side.")
@@ -251,7 +286,7 @@ def _position(version: str, r: dict) -> tuple[str, str | None]:
     return "inside", None                    # open-ended start with no end: no fix yet
 
 
-def _max_version(vs: list[str]) -> str:
+def max_version(vs: list[str]) -> str:
     best = vs[0]
     for v in vs[1:]:
         if compare(v, best) == 1:

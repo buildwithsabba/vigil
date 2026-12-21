@@ -22,6 +22,8 @@ The rules, per source:
 - breach-exposure: passwords in a recent breach (CRITICAL) -> 5; passwords (HIGH)
   -> 4; no passwords -> 3.
 - discovery (a new subdomain in scope) -> 3.
+- code-check: the rule's urgency ("Rule urgency: N." in the detail), capped by the
+  rule's confidence ("Confidence: low|medium|high."): low at most 3, medium at most 4.
 - everything else, including exposure (nuclei): by severity, CRITICAL 5, HIGH 4,
   MEDIUM 3, LOW/INFO 2.
 """
@@ -41,6 +43,10 @@ LEVELS = {
 
 _BY_SEVERITY = {Severity.CRITICAL: 5, Severity.HIGH: 4, Severity.MEDIUM: 3,
                 Severity.LOW: 2, Severity.INFO: 2}
+
+_CODE_URGENCY = re.compile(r"Rule urgency: ([2-5])\.")
+_CODE_CONFIDENCE = re.compile(r"Confidence: (low|medium|high)\.")
+_CONFIDENCE_CAP = {"low": 3, "medium": 4, "high": 5}
 
 # The sentence kev-exposure writes when the version you run is inside a vulnerable range
 # (see nvd.vulnerable). "Could not be checked" notes do not match.
@@ -67,6 +73,12 @@ def level(f: Finding) -> int:
         return {Severity.CRITICAL: 5, Severity.HIGH: 4}.get(sev, 3)
     if src == "discovery":
         return 3
+    if src == "code-check":
+        u = _CODE_URGENCY.search(f.detail or "")
+        c = _CODE_CONFIDENCE.search(f.detail or "")
+        if u:
+            n = int(u.group(1))
+            return min(n, _CONFIDENCE_CAP[c.group(1)] if c else 4)
     return _BY_SEVERITY[sev]
 
 

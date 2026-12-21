@@ -56,6 +56,17 @@ class PrioritizeConfig:
 
 
 @dataclass
+class CodeCheckConfig:
+    """`code_check:` in vigil.yaml. Empty `paths` = `vigil watch` does not run code-check."""
+    paths: list[str] = field(default_factory=list)
+    name: str = ""
+    min_confidence: str = "medium"
+    exclude: list[str] = field(default_factory=list)
+    auth_helpers: list[str] = field(default_factory=list)
+    webhook_verifiers: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Config:
     organization: str
     domains: list[str]
@@ -72,6 +83,7 @@ class Config:
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     prioritize: PrioritizeConfig = field(default_factory=PrioritizeConfig)
     state_dir: Path = Path(".vigil")
+    code_check: CodeCheckConfig = field(default_factory=CodeCheckConfig)
 
 
 def _env(value: str, fallback: dict[str, str] | None = None) -> str:
@@ -140,6 +152,80 @@ def _product(raw) -> Product:
     return Product(str(raw["vendor"]).lower(), str(raw["product"]).lower(), version)
 
 
+def _str_list(value, name: str) -> list[str]:
+    if value is None or value == "":
+        return []
+    if isinstance(value, str):
+        return [value]
+    if not isinstance(value, list) or not all(isinstance(v, (str, int)) for v in value):
+        raise ValueError(f"{name} must be a list of strings, got {value!r}")
+    return [str(v) for v in value]
+
+
+def notify_config(notify: dict, env) -> NotifyConfig:
+    return NotifyConfig(
+        telegram_bot_token=env(notify.get("telegram_bot_token", "")),
+        telegram_chat_id=env(notify.get("telegram_chat_id", "")),
+        tech_chat_id=str(env(notify.get("tech_chat_id", "")) or "").strip(),
+        tech_name=str(env(notify.get("tech_name", "")) or "").strip() or "your tech",
+        org_contact_name=str(env(notify.get("org_contact_name", "")) or "").strip(),
+        report_dir=notify.get("report_dir", ""),
+        smtp_host=notify.get("smtp_host", ""),
+        smtp_port=int(notify.get("smtp_port", 587)),
+        smtp_user=env(notify.get("smtp_user", "")),
+        smtp_password=env(notify.get("smtp_password", "")),
+        smtp_starttls=bool(notify.get("smtp_starttls", True)),
+        email_from=notify.get("email_from", ""),
+        email_to=notify.get("email_to", ""),
+    )
+
+
+@dataclass
+class CodeCheckSettings:
+    """What `vigil code-check` needs from vigil.yaml; domains are not required for it."""
+    code_check: CodeCheckConfig
+    notify: NotifyConfig
+    state_dir: Path
+    organization: str = ""
+    found: bool = False          # a config file was read
+
+
+def load_code_check(path: str | Path) -> CodeCheckSettings:
+    p = Path(path)
+    state_dir = Path(os.environ.get("VIGIL_STATE_DIR", ".vigil"))
+    if not p.exists():
+        return CodeCheckSettings(CodeCheckConfig(), NotifyConfig(), state_dir)
+    raw = yaml.safe_load(p.read_text()) or {}
+    dotenv = read_dotenv(p.parent / ".env")
+
+    def env(value: str) -> str:
+        return _env(value, dotenv)
+
+    return CodeCheckSettings(
+        code_check=code_check_config(raw.get("code_check")),
+        notify=notify_config(raw.get("notify", {}) or {}, env),
+        state_dir=Path(os.environ.get("VIGIL_STATE_DIR", raw.get("state_dir", ".vigil"))),
+        organization=str(raw.get("organization", "") or ""), found=True)
+
+
+def code_check_config(raw: dict | None) -> CodeCheckConfig:
+    """Parse the `code_check:` block (also used without a full config)."""
+    raw = raw or {}
+    if not isinstance(raw, dict):
+        raise ValueError("code_check must be a mapping")
+    conf = str(raw.get("min_confidence", "medium")).lower()
+    if conf not in ("low", "medium", "high"):
+        raise ValueError(f"code_check.min_confidence must be low, medium or high, got {conf!r}")
+    return CodeCheckConfig(
+        paths=[os.path.expanduser(p) for p in _str_list(raw.get("paths"), "code_check.paths")],
+        name=str(raw.get("name", "") or ""),
+        min_confidence=conf,
+        exclude=_str_list(raw.get("exclude"), "code_check.exclude"),
+        auth_helpers=_str_list(raw.get("auth_helpers"), "code_check.auth_helpers"),
+        webhook_verifiers=_str_list(raw.get("webhook_verifiers"), "code_check.webhook_verifiers"),
+    )
+
+
 def load(path: str | Path) -> Config:
     raw = yaml.safe_load(Path(path).read_text()) or {}
     # `vigil telegram-setup` (and people) keep secrets in a .env next to the config.
@@ -164,21 +250,7 @@ def load(path: str | Path) -> Config:
         kev_max_age_days=_non_negative_int(raw.get("kev_max_age_days", 0), "kev_max_age_days"),
         hibp_api_key=env(raw.get("hibp_api_key", "")),
         active_scan=bool(raw.get("active_scan", False)),
-        notify=NotifyConfig(
-            telegram_bot_token=env(notify.get("telegram_bot_token", "")),
-            telegram_chat_id=env(notify.get("telegram_chat_id", "")),
-            tech_chat_id=str(env(notify.get("tech_chat_id", "")) or "").strip(),
-            tech_name=str(env(notify.get("tech_name", "")) or "").strip() or "your tech",
-            org_contact_name=str(env(notify.get("org_contact_name", "")) or "").strip(),
-            report_dir=notify.get("report_dir", ""),
-            smtp_host=notify.get("smtp_host", ""),
-            smtp_port=int(notify.get("smtp_port", 587)),
-            smtp_user=env(notify.get("smtp_user", "")),
-            smtp_password=env(notify.get("smtp_password", "")),
-            smtp_starttls=bool(notify.get("smtp_starttls", True)),
-            email_from=notify.get("email_from", ""),
-            email_to=notify.get("email_to", ""),
-        ),
+        notify=notify_config(notify, env),
         prioritize=PrioritizeConfig(
             # Enabled when a key is present, unless explicitly turned off.
             enabled=bool(prio.get("enabled", bool(prio_key))),
@@ -187,4 +259,5 @@ def load(path: str | Path) -> Config:
             top_n=int(prio.get("top_n", 5)),
         ),
         state_dir=Path(os.environ.get("VIGIL_STATE_DIR", raw.get("state_dir", ".vigil"))),
+        code_check=code_check_config(raw.get("code_check")),
     )

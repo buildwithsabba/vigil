@@ -24,11 +24,20 @@ def deliver(text: str, cfg: NotifyConfig, has_news: bool,
         (d / name).write_text(text)
         done.append(str(d / name))
     # Push channels only fire when there is something new, so quiet days stay quiet.
-    if has_news and cfg.telegram_bot_token and cfg.telegram_chat_id:
+    if has_news:
+        done += push(text, cfg, findings, org=org)
+    return done
+
+
+def push(text: str, cfg: NotifyConfig, findings: list[Finding] | None = None,
+         org: str = "") -> list[str]:
+    """Telegram (with triage buttons) and email, when configured. No stdout, no file."""
+    done = []
+    if cfg.telegram_bot_token and cfg.telegram_chat_id:
         send_alert(cfg.telegram_bot_token, cfg.telegram_chat_id, text, findings, org=org,
                    tech=bool(cfg.tech_chat_id), tech_name=cfg.tech_name)
         done.append("telegram")
-    if has_news and cfg.email_enabled:
+    if cfg.email_enabled:
         _send_email(text, cfg)
         done.append("email")
     return done

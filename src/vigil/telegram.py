@@ -33,7 +33,7 @@ import httpx
 
 from .models import Finding, Severity
 from .state import AmbiguousFingerprint, FindingNotFound, State, row_to_finding, short_fp
-from .urgency import urgency
+from .urgency import LEVELS, urgency
 
 log = logging.getLogger("vigil.telegram")
 
@@ -285,8 +285,33 @@ def _plain(f: Finding) -> tuple[str, str, str, str]:
     if src == "exposure":
         return ("Exposure found on your host", f.asset,
                 f.title, "Confirm it, fix it on the host, then re-run vigil scan.")
+    if src == "code-check":
+        cc = code_check_parts(f)
+        return (cc["title"], f"{cc['rule']} · {cc['where']}", cc["why"], cc["fix_first"])
     first = re.split(r"(?<=[.!?])\s", (f.detail or "").strip(), maxsplit=1)[0]
     return (f.title, f.asset, first, "See the report for details.")
+
+
+def code_check_parts(f: Finding) -> dict:
+    """Pieces of a code-check finding, parsed from what the engine wrote (no new facts).
+
+    The detail is "<why> Where: <path> line(s) ... [Details: ...] Fix: <fix>
+    Confidence: <c>. Rule urgency: <n>." and the key is "<RULE>:<path>:<anchor>".
+    """
+    rule, _, rest = f.key.partition(":")
+    path = rest.rsplit(":", 1)[0]
+    d = f.detail or ""
+    why = d.split(" Where: ", 1)[0].strip()
+    where_m = re.search(r"Where: (.+?)\.(?: Details:| Fix:)", d)
+    fix_m = re.search(r" Fix: (.+?) Confidence:", d)
+    fix = fix_m.group(1).strip() if fix_m else ""
+    title = re.sub(r"^[A-Z]+-\d{3}\s+", "", f.title).split(" · ", 1)[0]
+    line_m = re.search(r":(\d+)$", f.title)
+    return {"rule": rule, "path": path, "line": line_m.group(1) if line_m else "",
+            "where": f"{path}:{line_m.group(1)}" if line_m else path,
+            "where_full": where_m.group(1) if where_m else path, "why": why, "fix": fix,
+            "fix_first": re.split(r"(?<=[.!?])\s", fix, maxsplit=1)[0] if fix else "",
+            "title": title}
 
 
 def _urgency_line(f: Finding) -> str:
@@ -346,6 +371,15 @@ def format_alert(findings: list[Finding], org: str = "",
     n = len(findings)
     worst = max(f.severity for f in findings)
     head = f"{DOT[worst]} <b>Vigil · {n} new signal{'s' if n != 1 else ''}</b>"
+    if all(f.source == "code-check" for f in findings):
+        assets = sorted({f.asset for f in findings})
+        head = (f"{DOT[worst]} <b>Vigil code-check · {n} new finding{'s' if n != 1 else ''}</b>"
+                f"\n📁 {_e(', '.join(assets), 120)}")
+        counts = {k: 0 for k in (5, 4, 3, 2)}
+        for f in findings:
+            counts[urgency(f)[0]] += 1
+        head += "\n" + " · ".join(f"{LEVELS[k][0][:1]} {counts[k]} {LEVELS[k][1].lower()}"
+                                   for k in (5, 4, 3, 2) if counts[k])
     if org and org != "my-org":
         head += f"\n🏢 {_e(org, 80)}"
     day = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%d")
@@ -442,6 +476,14 @@ def tech_steps(f: Finding) -> list[str]:
         return [f"Reproduce the issue on {asset}.",
                 "Fix it on the host or its configuration.",
                 "Ask the customer to re-run `vigil scan` (or run it) to confirm."]
+    if src == "code-check":
+        cc = code_check_parts(f)
+        steps = [f"Open {cc['where']} ({cc['rule']}). All places: {cc['where_full']}."]
+        if cc["fix"]:
+            steps.append(cc["fix"])
+        steps.append("Re-run `vigil code-check` on the repo: the finding resolves itself once "
+                     "the rule no longer matches." + (f" Docs: {f.url}" if f.url else ""))
+        return steps
     _, _, _, todo = _plain(f)
     return [todo or "See the detail below."]
 

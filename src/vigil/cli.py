@@ -1,4 +1,5 @@
-"""Command line: `vigil init | scope | watch | scan | findings | telegram-setup | telegram-listen | audit`."""
+"""Command line: `vigil init | scope | watch | scan | code-check | findings | telegram-setup |
+telegram-listen | audit`."""
 
 from __future__ import annotations
 
@@ -26,6 +27,9 @@ findings_app = typer.Typer(
     help="List findings and triage them: resolve, ignore (not relevant) or reopen.",
     invoke_without_command=True)
 app.add_typer(findings_app, name="findings")
+from .codecheck.cli import app as code_check_app  # noqa: E402
+
+app.add_typer(code_check_app, name="code-check")
 
 ConfigOpt = typer.Option("vigil.yaml", "--config", "-c", envvar="VIGIL_CONFIG")
 
@@ -69,6 +73,15 @@ notify:
   smtp_password: ${SMTP_PASSWORD}
   email_from: ""
   email_to: ""
+
+# Optional: check your own code (offline) on every `vigil watch`, and alert on new
+# findings. Empty paths = off. `vigil code-check PATH` works without this block.
+# code_check:
+#   paths: [~/code/my-app]
+#   min_confidence: medium     # high | medium | low
+#   exclude: []                # extra paths to skip (gitignore-style)
+#   auth_helpers: []           # your own auth functions, e.g. requireUser
+#   webhook_verifiers: []      # your own webhook signature checks
 """
 
 
@@ -129,6 +142,9 @@ def watch(
         r = run(c, s)
         deliver(markdown(c.organization, r), c.notify, has_news=bool(r.new), findings=r.new,
                 org=c.organization)
+        if c.code_check.paths:
+            from .codecheck.cli import watch_code_check
+            watch_code_check(c, s)
         s.db.close()
         if every <= 0:
             raise typer.Exit(0 if r.domains else 2)

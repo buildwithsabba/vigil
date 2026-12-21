@@ -182,6 +182,20 @@ class State:
         self.audit("finding.status", fp, data)
         return self.db.execute("SELECT * FROM findings WHERE fingerprint=?", (fp,)).fetchone()
 
+    def resolve_missing(self, source: str, asset: str, current: set[str], note: str,
+                        via: str = "code-check", covered=lambda row: True) -> list[str]:
+        """Mark open/escalated findings of `source` + `asset` that are no longer reported as
+        resolved (audit-logged). For sources with a clear "fixed" state, like code-check.
+        `covered(row)` says whether this run could have reported the finding at all."""
+        rows = self.db.execute(
+            "SELECT * FROM findings WHERE source=? AND asset=? "
+            "AND status IN ('open', 'escalated')", (source, asset)).fetchall()
+        gone = [r["fingerprint"] for r in rows
+                if r["fingerprint"] not in current and covered(r)]
+        for fp in gone:
+            self.set_status(fp, "resolved", note=note, via=via)
+        return gone
+
     # --- assets (discovered hosts) ---------------------------------------
     def record_assets(self, items: list[tuple[str, str, str]]) -> list[str]:
         """Store (host, domain, source) rows; return hosts never seen before."""

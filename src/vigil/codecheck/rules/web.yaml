@@ -86,7 +86,7 @@
           - inside-file:
               regex: '(?i)access-control-allow-credentials[''"]?\s*[,:]\s*[''"]?true|credentials\s*:\s*true|allow_credentials\s*=\s*True|supports_credentials\s*=\s*True'
           - not-near:
-              regex: '(?i)allow(?:ed)?_?origins?\b|allowlist|whitelist|\.includes\(\s*origin|\.has\(\s*origin|ALLOWED_ORIGINS'
+              regex: '(?i)\ballowed_?origins?\b|allowlist|whitelist|\.includes\(\s*origin|\.has\(\s*origin'
               lines: 12
     - name: star-with-session
       urgency: 3

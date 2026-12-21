@@ -42,6 +42,8 @@ def sec001(ctx):
         text = f.text
         if not text:
             continue
+        if ctx.fs.in_git and _KEY_FILES.search(f.rel) and not _env_example(f.rel):
+            continue    # SEC-003 reports a committed (or committable) key file, with its secrets
         for h in find_secrets(text):
             if h.provider.startswith("Supabase service_role") and ctx.project.is_client(f.rel):
                 continue    # SUPA-003 reports a service_role key in client code
@@ -136,6 +138,12 @@ _KEY_FILES = re.compile(
     r"[\w.-]+\.p12|[\w.-]+\.pfx|\.npmrc|\.pypirc|credentials\.json)$", re.I)
 
 
+_PAYMENT_EVENTS = re.compile(
+    r"['\"`](?:checkout\.session\.completed|payment_intent\.succeeded|invoice\.paid|"
+    r"PAYMENT\.CAPTURE\.COMPLETED|order_created|subscription_payment_success|"
+    r"transaction\.completed)['\"`]")
+
+
 @register("SEC-003")
 def sec003(ctx):
     out = []
@@ -154,7 +162,9 @@ def sec003(ctx):
         tracked = rel in ctx.fs.tracked
         state = "tracked by git" if tracked else "not covered by .gitignore"
         urgency = 5 if (tracked and secrets) else 3
-        note = f"{rel} is {state}" + (f" and contains {len(secrets)} secret(s)" if secrets else "")
+        note = f"{rel} is {state}" + (
+            f" and contains {len(secrets)} secret(s): " + ", ".join(
+                f"{h.provider} {redacted(h.value)}" for h in secrets[:5]) if secrets else "")
         out.append(ctx.match(rel, 0, f"{rel} {state}", urgency=urgency, note=note,
                              symbol=""))
     return out
@@ -283,7 +293,7 @@ _WRITE = re.compile(
     r"delete|deleteMany)\s*\("
     r"|\bdb\s*\.\s*(?:insert|update|delete)\s*\("
     r"|\.storage\s*\.from\([^)]*\)\s*\.(?:upload|remove|move|update)\s*\("
-    r"|['\"`]\s*(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b"
+    r"|['\"`]\s*(?i:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b"
     r"|\b[A-Z]\w*\s*\.\s*(?:updateOne|updateMany|deleteOne|deleteMany|findOneAndUpdate|"
     r"findByIdAndUpdate|findByIdAndDelete|insertMany)\s*\("
     r"|\b(?:session|db)\s*\.\s*(?:add|delete|merge)\s*\(|\.objects\s*\.\s*create\s*\(", re.S)
@@ -394,6 +404,8 @@ def auth001(ctx):
         rel, text = f.rel, f.text
         if not ctx.project.is_server(rel) and not rel.endswith(".py"):
             continue
+        if _PAYMENT_EVENTS.search(text):
+            continue    # a payment webhook: PAY-001 checks its signature verification
         if re.search(r"(^|/)(tests?|__tests__|spec|e2e|scripts?|seed|migrations)/|\.(test|spec)\.",
                      rel):
             continue

@@ -5,7 +5,7 @@
   title: Table without Row Level Security
   category: supabase
   engine: python
-  stacks: [supabase, sql]
+  stacks: [supabase]
   confidence: high
   urgency: 5
   cwe: CWE-284
@@ -36,7 +36,7 @@
   title: RLS policy that lets everyone in
   category: supabase
   engine: python
-  stacks: [supabase, sql]
+  stacks: [supabase]
   confidence: high
   urgency: 5
   cwe: CWE-284

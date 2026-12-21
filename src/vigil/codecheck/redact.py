@@ -56,7 +56,8 @@ PATTERNS: list[SecretPattern] = [
     _p("openai", "OpenAI API key",
        r"\bsk-(?:proj|svcacct|admin)-[0-9A-Za-z_-]{40,}\b|\bsk-[0-9A-Za-z]{20}T3BlbkFJ[0-9A-Za-z]{20}\b"),
     _p("private-key", "Private key (PEM)",
-       r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----"),
+       r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----"
+       r"(?:\s|\\n|\\r)+[A-Za-z0-9+/=]{40}"),
     _p("sendgrid", "SendGrid API key", r"\bSG\.[0-9A-Za-z_-]{22}\.[0-9A-Za-z_-]{43}\b"),
     _p("resend", "Resend API key", r"\bre_[0-9A-Za-z]{8,}_[0-9A-Za-z]{16,}\b"),
     _p("twilio", "Twilio API key", r"\bSK[0-9a-f]{32}\b"),
@@ -66,7 +67,7 @@ PATTERNS: list[SecretPattern] = [
        group=1),
     _p("telegram-bot", "Telegram bot token", r"\b[0-9]{8,10}:AA[0-9A-Za-z_-]{33}\b"),
     _p("google-service-account", "Google service account key",
-       r"\"type\"\s*:\s*\"service_account\""),
+       r"\"type\"\s*:\s*\"service_account\"[\s\S]{0,3000}?\"private_key\"\s*:\s*\"-----BEGIN"),
     _p("database-url", "Database URL with password",
        r"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqps?)://"
        r"[^\s:/@'\"`]+:([^\s@/'\"`]{6,})@[^\s'\"`]+", group=1),

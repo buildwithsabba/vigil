@@ -5,7 +5,7 @@
   category: payment
   where: server
   files: ['**/*.{ts,tsx,js,jsx,mjs,cjs,py}']
-  exclude: ['**/*.{test,spec}.*', '**/__tests__/**', '**/tests/**', '**/test/**']
+  exclude: ['**/*.{test,spec}.*', '**/__tests__/**', '**/tests/**', '**/test/**', '**/test_*.py', '**/*_test.py']
   confidence: high
   urgency: 5
   cwe: CWE-345
@@ -131,6 +131,7 @@
   category: payment
   where: server
   files: ['**/*.{ts,tsx,js,jsx,mjs,cjs,py}']
+  exclude: ['**/*.{test,spec}.*', '**/__tests__/**', '**/tests/**', '**/test/**', '**/test_*.py', '**/*_test.py']
   confidence: high
   urgency: 5
   cwe: CWE-602
@@ -147,7 +148,7 @@
       match:
         all:
           - any:
-              - regex: '\b(?:unit_amount(?:_decimal)?|custom_price|amount)\s*:\s*(?:Math\.\w+\(|Number\(|parseInt\(|parseFloat\(|\+)?\s*\(?\s*(?P<m>(?:req\.body|req\.query|body|payload|params|formData|searchParams|json|reqBody|requestBody)(?:\??\.\w+|\[[^\]]+\]|\.get\([^)]*\)))'
+              - regex: '\b(?:unit_amount(?:_decimal)?|custom_price|amount)[''"]?\s*:\s*(?:Math\.\w+\(|Number\(|parseInt\(|parseFloat\(|\+)?\s*\(?\s*(?P<m>(?:req\.body|req\.query|body|payload|params|formData|searchParams|json|reqBody|requestBody)(?:\??\.\w+|\[[^\]]+\]|\.get\([^)]*\)))'
               - regex: '\b(?:unit_amount|amount)\s*=\s*(?:int\(|float\(|round\()?\s*(?P<m>(?:request\.json|request\.form|body|payload)\s*(?:\[|\.get\())'
           - &payapi
             inside-file:
@@ -156,7 +157,7 @@
       confidence: medium
       match:
         all:
-          - regex: '\b(?:unit_amount(?:_decimal)?|custom_price|amount)\s*:\s*(?:Math\.\w+\(|Number\(|parseInt\(|parseFloat\(|\+)?\s*\(?\s*(?P<m>(?:amount|price|total|cost)\b)'
+          - regex: '\b(?:unit_amount(?:_decimal)?|custom_price|amount)[''"]?\s*:\s*(?:Math\.\w+\(|Number\(|parseInt\(|parseFloat\(|\+)?\s*\(?\s*(?P<m>(?:amount|price|total|cost)\b)'
           - inside-file:
               regex: '\{[^}]*\b(?:amount|price|total|cost)\b[^}]*\}\s*=\s*(?:await\s+(?:req|request)\.json\(\)|req\.body|body|await\s+req\.formData\(\)|data|payload)'
           - *payapi
@@ -189,6 +190,7 @@
   title: Success page grants the purchase
   category: payment
   files: ['**/*{success,Success,thank-you,ThankYou,thankyou,Thankyou,thanks,Thanks,payment-complete,PaymentComplete,order-complete,OrderComplete,purchase-complete,PurchaseComplete}*/**/*.{ts,tsx,js,jsx,vue,svelte,py}', '**/*{success,Success,thank-you,ThankYou,thankyou,Thankyou,thanks,Thanks,payment-complete,PaymentComplete,order-complete,OrderComplete,purchase-complete,PurchaseComplete}*.{ts,tsx,js,jsx,vue,svelte,py}', '**/checkout/complete/**/*.{ts,tsx,js,jsx}']
+  exclude: ['**/*.{test,spec}.*', '**/__tests__/**', '**/tests/**', '**/test/**', '**/test_*.py', '**/*_test.py']
   confidence: medium
   urgency: 5
   cwe: CWE-840

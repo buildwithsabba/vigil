@@ -1,0 +1,3 @@
+# Paths vigil code-check skips in this repository (gitignore syntax).
+# The fixture apps are vulnerable on purpose.
+tests/fixtures/code_check/**

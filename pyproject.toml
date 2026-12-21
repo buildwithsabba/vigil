@@ -19,7 +19,7 @@ Issues = "https://github.com/buildwithsabba/vigil/issues"
 Changelog = "https://github.com/buildwithsabba/vigil/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "respx>=0.21"]
+dev = ["pytest>=8", "respx>=0.21", "jsonschema>=4"]
 
 [project.scripts]
 vigil = "vigil.cli:app"

@@ -1,0 +1,156 @@
+{
+  "vibe-shop-vulnerable": [
+    {
+      "rule": "AUTH-001",
+      "path": "app/api/admin/delete-user/route.ts",
+      "urgency": 4,
+      "confidence": "medium"
+    },
+    {
+      "rule": "AUTH-002",
+      "path": "components/AdminPanel.tsx",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "AUTH-003",
+      "path": "supabase/migrations/20240101000000_init.sql",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "AUTH-005",
+      "path": "app/api/me/route.ts",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "AUTH-006",
+      "path": "lib/session.ts",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "CORS-001",
+      "path": "app/api/me/route.ts",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "DEP-001",
+      "path": "package-lock.json",
+      "urgency": 4,
+      "confidence": "high"
+    },
+    {
+      "rule": "PAY-001",
+      "path": "app/api/stripe/webhook/route.ts",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "PAY-006",
+      "path": "app/api/checkout/route.ts",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "PAY-007",
+      "path": "app/success/page.tsx",
+      "urgency": 4,
+      "confidence": "medium"
+    },
+    {
+      "rule": "SEC-001",
+      "path": "lib/stripe-server.ts",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "SEC-002",
+      "path": ".env.local",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "SEC-003",
+      "path": ".env.local",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "SUPA-001",
+      "path": "supabase/migrations/20240101000000_init.sql",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "SUPA-002",
+      "path": "supabase/migrations/20240101000000_init.sql",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "SUPA-003",
+      "path": "lib/supabase-admin.ts",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "XSS-001",
+      "path": "components/Review.tsx",
+      "urgency": 4,
+      "confidence": "high"
+    }
+  ],
+  "py-saas-vulnerable": [
+    {
+      "rule": "AUTH-001",
+      "path": "app/users.py",
+      "urgency": 4,
+      "confidence": "medium"
+    },
+    {
+      "rule": "AUTH-005",
+      "path": "app/users.py",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "AUTH-006",
+      "path": "app/users.py",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "CORS-001",
+      "path": "app/main.py",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "DEP-001",
+      "path": "requirements.txt",
+      "urgency": 4,
+      "confidence": "high"
+    },
+    {
+      "rule": "PAY-001",
+      "path": "app/billing.py",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "PAY-006",
+      "path": "app/billing.py",
+      "urgency": 5,
+      "confidence": "high"
+    },
+    {
+      "rule": "SEC-001",
+      "path": "app/billing.py",
+      "urgency": 5,
+      "confidence": "high"
+    }
+  ]
+}

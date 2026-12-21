@@ -192,7 +192,12 @@
       urgency: 4
       title: JWT payload decoded by hand and trusted
       match:
-        regex: '(?P<m>atob\s*\(\s*[\w.]+\s*\.\s*split\(\s*[''"]\.[''"]\s*\)\s*\[\s*1\s*\]|(?:base64url|base64)\w*\.?decode\w*\s*\([^)\n]*split\(\s*[''"]\.[''"]\s*\)\s*\[\s*1\s*\]|decodeBase64Url\s*\([^)\n]*\[\s*1\s*\])'
+        any:
+          - regex: '(?P<m>atob\s*\(\s*[\w.]+\s*\.\s*split\(\s*[''"]\.[''"]\s*\)\s*\[\s*1\s*\]|(?:base64url|base64)\w*\.?decode\w*\s*\([^)\n]*split\(\s*[''"]\.[''"]\s*\)\s*\[\s*1\s*\]|decodeBase64Url\s*\([^)\n]*\[\s*1\s*\])'
+          - all:
+              - regex: '(?P<m>JSON\.parse\(\s*atob\s*\()'
+              - inside-file: {regex: 'split\(\s*[''"]\.[''"]\s*\)'}
+              - inside-file: {regex: '(?i)\brole\b|\bsub\b|\bexp\b'}
   examples:
     bad:
       - path: app/api/admin/route.ts
@@ -206,6 +211,13 @@
       - path: api/auth.py
         code: |
           claims = jwt.decode(token, options={"verify_signature": False})
+      - path: supabase/functions/_shared/caller.ts
+        code: |
+          export function isServiceRole(token: string) {
+            const parts = token.split(".");
+            const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+            return JSON.parse(atob(b64))?.role === "service_role";
+          }
     good:
       - path: app/api/admin/route.ts
         code: |

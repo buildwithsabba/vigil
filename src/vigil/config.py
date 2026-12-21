@@ -13,6 +13,9 @@ import yaml
 class Product:
     vendor: str
     product: str
+    # Optional: the version you run ("159.0.8154.112"), or "auto" to read it from this
+    # machine. Empty = unknown, and every KEV match is reported as before.
+    version: str = ""
 
 
 @dataclass
@@ -83,6 +86,22 @@ def _non_negative_int(value, name: str) -> int:
     return n
 
 
+def _product(raw) -> Product:
+    if not isinstance(raw, dict) or not raw.get("vendor") or not raw.get("product"):
+        raise ValueError(f"each entry under `products` needs a vendor and a product, got {raw!r}")
+    version = raw.get("version")
+    if version is None or version == "":
+        version = ""
+    elif isinstance(version, bool) or not isinstance(version, (str, int, float)):
+        raise ValueError(f"products: version must be a version string or `auto`, got {version!r}")
+    else:
+        # YAML reads 14.4 as a number; quote versions like "14.10" to keep the trailing zero.
+        version = str(version).strip()
+        if version.lower() == "auto":
+            version = "auto"
+    return Product(str(raw["vendor"]).lower(), str(raw["product"]).lower(), version)
+
+
 def load(path: str | Path) -> Config:
     raw = yaml.safe_load(Path(path).read_text()) or {}
     domains = [d.strip().lower().rstrip(".") for d in raw.get("domains", []) if d]
@@ -94,7 +113,7 @@ def load(path: str | Path) -> Config:
     return Config(
         organization=raw.get("organization", "my-org"),
         domains=domains,
-        products=[Product(p["vendor"].lower(), p["product"].lower()) for p in raw.get("products", [])],
+        products=[_product(p) for p in raw.get("products", []) or []],
         keywords=[k.lower() for k in raw.get("keywords", [])]
         or [d.split(".")[0] for d in domains],
         epss_threshold=float(raw.get("epss_threshold", 0.1)),

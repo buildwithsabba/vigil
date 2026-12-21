@@ -38,6 +38,8 @@ def markdown(org: str, r: RunResult) -> str:
         lines.append("_Mark one handled with `vigil findings resolve <id>` "
                      "or `vigil findings ignore <id>`._")
         lines.append("")
+    for note in getattr(r, "notes", []):
+        lines.append(f"_{note}_")
     if r.skipped:
         lines.append(f"_Not configured: {', '.join(r.skipped)}_")
     for name, err in r.errors.items():

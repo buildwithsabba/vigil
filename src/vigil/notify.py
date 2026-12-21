@@ -7,12 +7,14 @@ from datetime import datetime, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
-import httpx
-
 from .config import NotifyConfig
+from .models import Finding
+from .telegram import send_alert
 
 
-def deliver(text: str, cfg: NotifyConfig, has_news: bool) -> list[str]:
+def deliver(text: str, cfg: NotifyConfig, has_news: bool,
+            findings: list[Finding] | None = None) -> list[str]:
+    """Deliver a report. `findings` (the new, open ones) get triage buttons on Telegram."""
     done = ["stdout"]
     print(text)
     if cfg.report_dir:
@@ -23,12 +25,7 @@ def deliver(text: str, cfg: NotifyConfig, has_news: bool) -> list[str]:
         done.append(str(d / name))
     # Push channels only fire when there is something new, so quiet days stay quiet.
     if has_news and cfg.telegram_bot_token and cfg.telegram_chat_id:
-        r = httpx.post(
-            f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendMessage",
-            json={"chat_id": cfg.telegram_chat_id, "text": text[:4000]},
-            timeout=15,
-        )
-        r.raise_for_status()
+        send_alert(cfg.telegram_bot_token, cfg.telegram_chat_id, text, findings)
         done.append("telegram")
     if has_news and cfg.email_enabled:
         _send_email(text, cfg)

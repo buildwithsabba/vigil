@@ -21,7 +21,7 @@ from pathlib import Path
 from ..config import Config
 from ..models import Finding, Severity
 from ..notify import deliver
-from ..state import State
+from ..state import State, short_fp
 from .canary import CanaryStore
 from .detect import classify
 from .events import HitEvent
@@ -111,8 +111,9 @@ class SensorSink:
 
     def _alert(self, finding: Finding) -> None:
         # Reuse the normal channels for a concise, real-time alert.
-        text = f"# Vigil sensor alert\n\n🔴 {finding.title}\n\n{finding.detail}\n"
+        text = (f"# Vigil sensor alert\n\n🔴 {finding.title} (id {short_fp(finding.fingerprint)})"
+                f"\n\n{finding.detail}\n")
         try:
-            deliver(text, self.config.notify, has_news=True)
+            deliver(text, self.config.notify, has_news=True, findings=[finding])
         except Exception:
             pass   # an alert failure must never take the sensor down

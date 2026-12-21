@@ -24,7 +24,7 @@ def _sink(tmp_path, threadsafe=False, alerts=None):
 
 def test_suspicious_hit_records_finding_and_blocklist(tmp_path, monkeypatch):
     sent = []
-    monkeypatch.setattr(sink_mod, "deliver", lambda text, cfg, has_news: sent.append(text))
+    monkeypatch.setattr(sink_mod, "deliver", lambda text, cfg, has_news, **k: sent.append(text))
     s, st = _sink(tmp_path)
     s(HitEvent.now(ip="9.9.9.9", method="GET", path="/.env", user_agent="sqlmap/1.7"))
     rows = list(st.db.execute("select source, severity, asset from findings"))

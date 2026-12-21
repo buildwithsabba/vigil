@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 from .models import Severity
 from .runner import RunResult
+from .state import short_fp
 
 ICON = {
     Severity.CRITICAL: "🔴", Severity.HIGH: "🟠", Severity.MEDIUM: "🟡",
@@ -27,12 +28,16 @@ def markdown(org: str, r: RunResult) -> str:
     else:
         lines += ["", f"**{len(r.new)} new signal(s)**", ""]
         for f in r.new:
-            lines.append(f"{ICON[f.severity]} **{f.title}**  ({f.severity.label}, {f.source})")
+            lines.append(f"{ICON[f.severity]} **{f.title}**  "
+                         f"({f.severity.label}, {f.source}, id {short_fp(f.fingerprint)})")
             if f.detail:
                 lines.append(f"   {f.detail}")
             if f.url:
                 lines.append(f"   {f.url}")
             lines.append("")
+        lines.append("_Mark one handled with `vigil findings resolve <id>` "
+                     "or `vigil findings ignore <id>`._")
+        lines.append("")
     if r.skipped:
         lines.append(f"_Not configured: {', '.join(r.skipped)}_")
     for name, err in r.errors.items():
@@ -71,12 +76,15 @@ def scan_markdown(org: str, r) -> str:
     else:
         lines += ["", f"## {len(r.new)} new finding(s)", ""]
         for f in r.new:
-            lines.append(f"{ICON[f.severity]} **{f.title}**  ({f.severity.label}, {f.source})")
+            lines.append(f"{ICON[f.severity]} **{f.title}**  "
+                         f"({f.severity.label}, {f.source}, id {short_fp(f.fingerprint)})")
             if f.detail:
                 lines.append(f"   {f.detail}")
             if f.url:
                 lines.append(f"   {f.url}")
             lines.append("")
+        lines.append("_Mark one handled with `vigil findings resolve <id>` "
+                     "or `vigil findings ignore <id>`._")
 
     for note in r.notes:
         lines.append(f"_{note}_")

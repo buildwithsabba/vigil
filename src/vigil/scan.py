@@ -104,8 +104,10 @@ def scan(config: Config, state: State) -> ScanResult:
 
         # --- prioritise (LLM; optional) --------------------------------
         result.total = len(collected)
-        if collected:
-            result.priority = prioritize(collected, config.prioritize, http)
+        # Findings a human already resolved or ignored do not compete for attention.
+        open_items = [f for f in collected if state.status_of(f.fingerprint) in (None, "open")]
+        if open_items:
+            result.priority = prioritize(open_items, config.prioritize, http)
 
     result.new = sorted(state.record(collected), key=lambda f: -f.severity)
     return result

@@ -9,7 +9,7 @@ SQLite file.
 |---|---|---|
 | Config | `config.py` | Loads `vigil.yaml` (domains, products, keywords, keys, notify). `${VAR}` values come from the environment. |
 | ScopeGuard | `scope.py` | Issues a token per domain, verifies DNS TXT `_vigil.<domain>` or `/.well-known/vigil-verify.txt`, re-verifies after 7 days. `verified()` is the only list of domains sources ever see; `require()` blocks anything else. |
-| State | `state.py` | SQLite in `$VIGIL_STATE_DIR` (default `.vigil/`): seen findings (for "new only" reporting), scope tokens and verification, and an append-only **hash-chained audit log** (each row stores the previous row's hash; `vigil audit` re-computes the chain). |
+| State | `state.py` | SQLite in `$VIGIL_STATE_DIR` (default `.vigil/`): seen findings (for "new only" reporting) with their triage status (`open`/`resolved`/`ignored`; set via `set_status`, audit-logged as `finding.status`, never reset by `record`), scope tokens and verification, and an append-only **hash-chained audit log** (each row stores the previous row's hash; `vigil audit` re-computes the chain). |
 | Source protocol | `sources/base.py` | `name`, `description`, `enabled(ctx)`, `collect(ctx) -> list[Finding]`. `Context` carries the config, the verified domains and a shared HTTP client. |
 | Sources | `sources/ct.py`, `kev.py`, `breach.py` | The passive early-warning feeds. |
 | Runner | `runner.py` | Refreshes scope, runs each enabled source with error isolation, drops out-of-scope findings, records them, returns the new ones sorted by severity. |
@@ -19,7 +19,8 @@ SQLite file.
 | Prioritize (Phase 3) | `prioritize.py` | Optional LLM step: ranks the few findings that matter via the Anthropic API. Only finding text is sent; degrades to a severity sort with no key or on error. |
 | Tooling | `tooling.py` | Runs subfinder/nuclei as external subprocesses (`have()` checks PATH; `run_jsonl()` parses their JSONL). A missing binary disables only its own step; Vigil never fails for it. |
 | Report | `report.py` | Renders a watch run or a scan run as Markdown. |
-| Notify | `notify.py` | Prints the report, writes it to `report_dir`, and sends Telegram only when there is something new. |
+| Notify | `notify.py` | Prints the report, writes it to `report_dir`, and sends Telegram (with triage buttons) and email only when there is something new. |
+| Telegram | `telegram.py` | Sends alerts with "Resolved" / "Not relevant" buttons, and `Listener` (`vigil telegram-listen`): long-polls `getUpdates`, accepts callbacks only from the configured chat and only matching `v1:[rio]:<12 hex>`, and turns them into `State.set_status`. |
 | Sensor events (Phase 4) | `sensor/events.py` | `HitEvent` (one interaction with a decoy; all fields attacker-controlled, treated as data) and `Verdict` (the detector's reading: suspicious, confidence, labels, severity name). |
 | Honeypot (Phase 4) | `sensor/honeypot.py` | The HTTP decoy server (the **sink**). Turns each request into a `HitEvent`, runs `CanaryStore.match()` over its path/query/body to tag canary trips (`kind="canary"`, `canary_id`), and hands the event to the detector. |
 | Detect (Phase 4) | `sensor/detect.py` | `classify()` reads a `HitEvent` plus recent history from that IP and returns a `Verdict`; a confident verdict becomes a CRITICAL `deception` Finding for the normal pipeline. |

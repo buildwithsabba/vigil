@@ -47,6 +47,7 @@ something new.
 - [Quickstart](#quickstart)
 - [Example report](#example-report)
 - [Command reference](#command-reference)
+- [Triage](#triage)
 - [Configuration reference](#configuration-reference)
 - [Ownership verification (mandatory)](#ownership-verification-mandatory)
 - [How it works](#how-it-works)
@@ -196,7 +197,7 @@ Checked: example.com
 
 **2 new signal(s)**
 
-🔴 **CVE-2024-21412 exploited in the wild: Microsoft Windows SmartScreen**  (critical, kev-exposure)
+🔴 **CVE-2024-21412 exploited in the wild: Microsoft Windows SmartScreen**  (critical, kev-exposure, id 3f9a1c2e)
    CVE-2024-21412 affects Microsoft Windows, which you declared you run as microsoft:windows.
    CISA lists it as a Known Exploited Vulnerability (added 2024-02-13). It is known to be used in
    ransomware campaigns. EPSS 94.0% chance of exploitation in the next 30 days (percentile 99%).
@@ -204,11 +205,13 @@ Checked: example.com
    or mitigate first, then check logs for signs of compromise.
    https://nvd.nist.gov/vuln/detail/CVE-2024-21412
 
-🟠 **Lookalike domain: example-login.com**  (high, ct-lookalike)
+🟠 **Lookalike domain: example-login.com**  (high, ct-lookalike, id b07d55e1)
    A certificate was just issued for example-login.com, which imitates example.com and contains a
    phishing keyword. This often precedes a phishing campaign. Monitor it, report it to the registrar
    and CA abuse contacts, warn your helpdesk, and consider a takedown or UDRP complaint.
    https://crt.sh/?q=example-login.com
+
+_Mark one handled with `vigil findings resolve <id>` or `vigil findings ignore <id>`._
 ```
 
 When nothing changed since the last run, the report ends with `Nothing new since the last run. ✅`, and
@@ -227,10 +230,56 @@ Telegram is left alone so you are only pinged when there is something to look at
 | `vigil scan` | Phase 3: discover subdomains in scope (subfinder, passive), assess exposure if `active_scan` is on (nuclei, active), and prioritise the findings. |
 | `vigil scan --active` | Same, but turn active exposure scanning on for this one run; only in-scope hosts are probed. |
 | `vigil sensor` | Phase 4: run the HTTP decoy server (honeypot + canary tokens); decoy hits become `deception` findings (CRITICAL for canary trips and known scanners, HIGH or MEDIUM otherwise) in the normal report/alert pipeline. Never blocks on its own. |
+| `vigil findings` | List open findings with their id (short fingerprint), severity, status and title. `--status resolved\|ignored\|all` shows the others. |
+| `vigil findings resolve <id>` | Mark a finding as resolved (you fixed it). `--note TEXT` records why. |
+| `vigil findings ignore <id>` | Mark a finding as not relevant (it does not concern you). `--note TEXT` records why. |
+| `vigil findings reopen <id>` | Put a resolved or ignored finding back to open. |
+| `vigil telegram-listen` | Long-running: apply taps on the Telegram alert buttons, and answer `/open` in the configured chat. See [Triage](#triage). |
 | `vigil audit` | Verify the hash-chained audit log has not been edited. |
 
 Global options: `--config / -c PATH` (or `VIGIL_CONFIG`) points at the config file; `VIGIL_STATE_DIR`
 overrides where state is kept (default `.vigil`).
+
+## Triage
+
+Not every alert needs work. A KEV entry for software you have already patched, or for a version you
+do not run, would otherwise stay on your list forever. Every finding has a status:
+
+- `open`: new, still to look at (the default).
+- `resolved`: you fixed it.
+- `ignored`: it does not concern you ("not relevant").
+
+The id is the first 8 characters of the finding's fingerprint, shown in the report, in
+`vigil findings` and on the Telegram buttons. Any unique prefix of 6 or more characters works:
+
+```bash
+vigil findings                                   # what is still open
+vigil findings ignore 3f9a1c2e --note "we run a patched version"
+vigil findings resolve b07d55e1
+vigil findings --status all                      # everything, with its status
+vigil findings reopen 3f9a1c2e                   # changed your mind
+```
+
+A status sticks: when a source reports the same fact again on a later run, a resolved or ignored
+finding stays that way and is not alerted again. Only `reopen` puts it back. Every change is written
+to the hash-chained audit log (action `finding.status`, with the old and new status, the channel and
+the note), so `vigil audit` covers triage too.
+
+**From Telegram.** Alerts sent to Telegram carry two buttons per finding, "✅ Resolved" and
+"🙈 Not relevant", for up to 8 findings per message (manage the rest with `vigil findings`). For the
+buttons to do something, run the listener next to your scheduled `vigil watch`:
+
+```bash
+vigil telegram-listen -c vigil.yaml
+```
+
+It long-polls the Telegram Bot API (no inbound port, no webhook) and keeps its position in
+`<state dir>/telegram.offset`. It acts only on button taps coming from the configured
+`telegram_chat_id`, checks the button data against a strict pattern, and the only thing a tap can do
+is change a finding's status; anything else is logged and ignored. After a tap the button row shows
+the new status with a "Reopen" button. Sending `/open` in the same chat replies with the open
+findings. The bot token never appears in its logs. Use a bot that no other program polls: Telegram
+allows one `getUpdates` consumer per bot.
 
 ## Configuration reference
 

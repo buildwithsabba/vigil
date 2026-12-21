@@ -1,4 +1,4 @@
-"""Command line: `vigil init | scope show | scope verify | watch | audit`."""
+"""Command line: `vigil init | scope | watch | scan | findings | telegram-listen | audit`."""
 
 from __future__ import annotations
 
@@ -22,6 +22,10 @@ scope_app = typer.Typer(help="Prove you own the domains before anything runs.")
 app.add_typer(scope_app, name="scope")
 sensor_app = typer.Typer(help="Deception sensor: decoy endpoints and canary tokens.")
 app.add_typer(sensor_app, name="sensor")
+findings_app = typer.Typer(
+    help="List findings and triage them: resolve, ignore (not relevant) or reopen.",
+    invoke_without_command=True)
+app.add_typer(findings_app, name="findings")
 
 ConfigOpt = typer.Option("vigil.yaml", "--config", "-c", envvar="VIGIL_CONFIG")
 
@@ -119,7 +123,7 @@ def watch(
     while True:
         c, s = _load(path)
         r = run(c, s)
-        deliver(markdown(c.organization, r), c.notify, has_news=bool(r.new))
+        deliver(markdown(c.organization, r), c.notify, has_news=bool(r.new), findings=r.new)
         s.db.close()
         if every <= 0:
             raise typer.Exit(0 if r.domains else 2)
@@ -142,7 +146,7 @@ def scan(
     if active:
         c.active_scan = True
     r = run_scan(c, s)
-    deliver(scan_markdown(c.organization, r), c.notify, has_news=bool(r.new))
+    deliver(scan_markdown(c.organization, r), c.notify, has_news=bool(r.new), findings=r.new)
     s.db.close()
     raise typer.Exit(0 if r.domains else 2)
 
@@ -218,6 +222,103 @@ def canary_list(path: str = ConfigOpt):
         return
     for r in rows:
         typer.echo(f"{r.get('created_at', '?')}  {r.get('label', '?'):20} /canary/{r.get('id')}")
+
+
+def _state_for(path: str) -> State:
+    """State from the config's state dir, or $VIGIL_STATE_DIR when there is no config."""
+    if Path(path).exists():
+        return State(cfgmod.load(path).state_dir)
+    return State(Path(os.environ.get("VIGIL_STATE_DIR", ".vigil")))
+
+
+@findings_app.callback()
+def findings_list(
+    ctx: typer.Context,
+    path: str = ConfigOpt,
+    status: str = typer.Option("open", "--status", "-s",
+                               help="open, resolved, ignored or all."),
+):
+    """List findings with their id (short fingerprint), severity and status."""
+    if ctx.invoked_subcommand is not None:
+        return
+    from .models import Severity
+    from .state import STATUSES, short_fp
+
+    if status not in (*STATUSES, "all"):
+        typer.echo(f"--status must be one of {', '.join(STATUSES)} or all", err=True)
+        raise typer.Exit(2)
+    s = _state_for(path)
+    rows = s.list_findings(status)
+    if not rows:
+        typer.echo(f"No {'' if status == 'all' else status + ' '}findings.")
+        return
+    for r in rows:
+        sev = Severity(int(r["severity"])).label
+        typer.echo(f"{short_fp(r['fingerprint'])}  {sev:8} {r['status']:8}  {r['title']}")
+
+
+def _set_status(prefix: str, status: str, note: str, path: str) -> None:
+    from .state import AmbiguousFingerprint, FindingNotFound, short_fp
+
+    s = _state_for(path)
+    try:
+        row = s.set_status(prefix, status, note=note, via="cli")
+    except (ValueError, FindingNotFound, AmbiguousFingerprint) as exc:
+        typer.echo(f"❌ {exc}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"{short_fp(row['fingerprint'])} is now {status}: {row['title']}")
+
+
+NoteOpt = typer.Option("", "--note", "-n", help="Why (kept in the state and the audit log).")
+FpArg = typer.Argument(..., help="Finding id: the fingerprint or a unique prefix (6+ chars).")
+
+
+@findings_app.command("resolve")
+def findings_resolve(fingerprint: str = FpArg, note: str = NoteOpt, path: str = ConfigOpt):
+    """Mark a finding as resolved (you fixed it)."""
+    _set_status(fingerprint, "resolved", note, path)
+
+
+@findings_app.command("ignore")
+def findings_ignore(fingerprint: str = FpArg, note: str = NoteOpt, path: str = ConfigOpt):
+    """Mark a finding as not relevant (it does not concern you)."""
+    _set_status(fingerprint, "ignored", note, path)
+
+
+@findings_app.command("reopen")
+def findings_reopen(fingerprint: str = FpArg, note: str = NoteOpt, path: str = ConfigOpt):
+    """Put a resolved or ignored finding back to open."""
+    _set_status(fingerprint, "open", note, path)
+
+
+@app.command("telegram-listen")
+def telegram_listen(path: str = ConfigOpt):
+    """Listen for taps on the Telegram alert buttons and apply them (runs until stopped).
+
+    Only callbacks from the configured telegram_chat_id are acted on, and the only
+    thing a tap can do is change a finding's status. `/open` in that chat lists open
+    findings.
+    """
+    import logging
+
+    from .telegram import Listener
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    # httpx logs every request URL at INFO, and Telegram URLs contain the bot token.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    c, s = _load(path)
+    n = c.notify
+    if not (n.telegram_bot_token and n.telegram_chat_id):
+        typer.echo("Set notify.telegram_bot_token and notify.telegram_chat_id first.", err=True)
+        raise typer.Exit(2)
+    listener = Listener(n.telegram_bot_token, n.telegram_chat_id, s,
+                        c.state_dir / "telegram.offset")
+    typer.echo("Listening for Telegram triage buttons. Ctrl-C to stop.")
+    try:
+        listener.run_forever()
+    except KeyboardInterrupt:
+        typer.echo("\nStopped.")
 
 
 @app.command()

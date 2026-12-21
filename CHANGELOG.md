@@ -9,10 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Finding triage.** Each finding now has a status (`open`, `resolved`, `ignored`) with a note and a
+  timestamp. `vigil findings` lists findings (`--status open|resolved|ignored|all`), and
+  `vigil findings resolve|ignore|reopen <id> [--note TEXT]` changes one by fingerprint or a unique
+  prefix of 6 or more characters. A resolved or ignored finding stays so on later runs; only `reopen`
+  brings it back. Every change goes to the hash-chained audit log as `finding.status`. Existing state
+  databases are migrated in place on first use (new columns, no data removed).
+- **Telegram buttons.** Alerts sent to Telegram carry "Resolved" and "Not relevant" buttons for up to
+  8 findings. The new long-running `vigil telegram-listen` applies the taps, but only from the
+  configured chat and only as status changes, and answers `/open` with the open findings.
+- Reports show each finding's short id, so you can refer to it from the CLI.
 - `kev_max_age_days` config option: only report CISA KEV entries added in the last N days
   (`0` = no limit, the default). Without version data, declaring endpoints or browsers such as
   `apple:macos` or `google:chromium` otherwise reports every historical match. Entries without a
   readable date are kept.
+
+### Changed
+
+- `vigil scan` no longer sends resolved or ignored findings to the prioritisation step.
+- Telegram send errors no longer include the request URL (which contains the bot token).
 
 ## [0.1.0] - 2026-12-21
 

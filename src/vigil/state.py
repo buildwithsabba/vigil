@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,7 +15,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS findings (
     fingerprint TEXT PRIMARY KEY,
     source TEXT, key TEXT, severity INTEGER, title TEXT, asset TEXT,
-    detail TEXT, url TEXT, first_seen TEXT, last_seen TEXT
+    detail TEXT, url TEXT, first_seen TEXT, last_seen TEXT,
+    status TEXT NOT NULL DEFAULT 'open', status_note TEXT, status_at TEXT
 );
 CREATE TABLE IF NOT EXISTS scope (
     domain TEXT PRIMARY KEY, token TEXT NOT NULL, verified_at TEXT, method TEXT
@@ -29,6 +31,33 @@ CREATE TABLE IF NOT EXISTS assets (
 """
 
 
+# Triage states. A finding starts "open"; a human marks it "resolved" (fixed) or
+# "ignored" (does not concern us). The status sticks across runs until reopened.
+STATUSES = ("open", "resolved", "ignored")
+MIN_PREFIX = 6
+SHORT_FP = 8
+_HEX = re.compile(r"^[0-9a-f]+$")
+
+# Columns added after v0.1.0. Existing databases get them via ALTER TABLE.
+_FINDING_MIGRATIONS = {
+    "status": "TEXT NOT NULL DEFAULT 'open'",
+    "status_note": "TEXT",
+    "status_at": "TEXT",
+}
+
+
+class FindingNotFound(LookupError):
+    """No finding matches the given fingerprint or prefix."""
+
+
+class AmbiguousFingerprint(LookupError):
+    """A prefix matches more than one finding."""
+
+
+def short_fp(fingerprint: str) -> str:
+    return fingerprint[:SHORT_FP]
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -41,10 +70,23 @@ class State:
         self.db = sqlite3.connect(state_dir / "vigil.db", check_same_thread=not threadsafe)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Add columns introduced after the first release. Never drops data."""
+        have = {r["name"] for r in self.db.execute("PRAGMA table_info(findings)")}
+        for col, decl in _FINDING_MIGRATIONS.items():
+            if col not in have:
+                self.db.execute(f"ALTER TABLE findings ADD COLUMN {col} {decl}")
+        self.db.commit()
 
     # --- findings -------------------------------------------------------
     def record(self, findings: list[Finding]) -> list[Finding]:
-        """Store findings; return only those never seen before."""
+        """Store findings; return only those never seen before.
+
+        A finding already in the database keeps its triage status: a resolved or
+        ignored one is never reopened (or re-reported) because a source emits it again.
+        """
         new = []
         for f in findings:
             row = self.db.execute(
@@ -56,13 +98,73 @@ class State:
                 )
                 continue
             self.db.execute(
-                "INSERT INTO findings VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO findings(fingerprint, source, key, severity, title, asset,"
+                " detail, url, first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (f.fingerprint, f.source, f.key, int(f.severity), f.title, f.asset,
                  f.detail, f.url, _now(), _now()),
             )
             new.append(f)
         self.db.commit()
         return new
+
+    # --- triage ---------------------------------------------------------
+    def list_findings(self, status: str = "open") -> list[sqlite3.Row]:
+        """Findings with their triage status, most severe and most recent first.
+
+        `status` is one of STATUSES, or "all".
+        """
+        sql = "SELECT * FROM findings"
+        args: tuple = ()
+        if status != "all":
+            if status not in STATUSES:
+                raise ValueError(f"status must be one of {', '.join(STATUSES)} or all")
+            sql += " WHERE status=?"
+            args = (status,)
+        sql += " ORDER BY severity DESC, last_seen DESC, fingerprint"
+        return self.db.execute(sql, args).fetchall()
+
+    def status_of(self, fingerprint: str) -> str | None:
+        row = self.db.execute(
+            "SELECT status FROM findings WHERE fingerprint=?", (fingerprint,)
+        ).fetchone()
+        return row["status"] if row else None
+
+    def resolve_fingerprint(self, prefix: str) -> str:
+        """Expand a full fingerprint or a unique prefix (at least 6 hex chars)."""
+        p = (prefix or "").strip().lower()
+        if len(p) < MIN_PREFIX or not _HEX.match(p):
+            raise ValueError(
+                f"fingerprint must be at least {MIN_PREFIX} hexadecimal characters, got {prefix!r}")
+        rows = self.db.execute(
+            "SELECT fingerprint FROM findings WHERE substr(fingerprint, 1, ?) = ? LIMIT 2",
+            (len(p), p),
+        ).fetchall()
+        if not rows:
+            raise FindingNotFound(f"no finding matches {p}")
+        if len(rows) > 1:
+            raise AmbiguousFingerprint(f"{p} matches more than one finding; use more characters")
+        return rows[0]["fingerprint"]
+
+    def set_status(self, prefix: str, status: str, note: str = "",
+                   via: str = "cli", actor: str = "") -> sqlite3.Row:
+        """Set a finding's triage status and record the change in the audit log."""
+        if status not in STATUSES:
+            raise ValueError(f"status must be one of {', '.join(STATUSES)}")
+        fp = self.resolve_fingerprint(prefix)
+        before = self.status_of(fp)
+        note = (note or "")[:500]
+        self.db.execute(
+            "UPDATE findings SET status=?, status_note=?, status_at=? WHERE fingerprint=?",
+            (status, note or None, _now(), fp),
+        )
+        self.db.commit()
+        data = {"from": before, "to": status, "via": via}
+        if note:
+            data["note"] = note
+        if actor:
+            data["actor"] = actor
+        self.audit("finding.status", fp, data)
+        return self.db.execute("SELECT * FROM findings WHERE fingerprint=?", (fp,)).fetchone()
 
     # --- assets (discovered hosts) ---------------------------------------
     def record_assets(self, items: list[tuple[str, str, str]]) -> list[str]:

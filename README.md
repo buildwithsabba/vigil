@@ -69,7 +69,7 @@ or cheap public signals for you, restricted to assets you can prove are yours.
 | Source | Signal | Data source | Needs a key? |
 |---|---|---|---|
 | `ct-lookalike` | New TLS certificates for domains that look like yours (typosquats, brand + keyword), plus a LOW notice for each new certificate issued for your own verified domains, so you can confirm it was you or your provider | [crt.sh](https://crt.sh) Certificate Transparency search (lookalikes) and [Cert Spotter](https://sslmate.com/certspotter/) (your own domains) | No |
-| `kev-exposure` | Products you declared that have actively exploited CVEs, ranked by exploitation likelihood | [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) + [FIRST EPSS](https://www.first.org/epss/) | No |
+| `kev-exposure` | Products you declared that have actively exploited CVEs, ranked by exploitation likelihood. With a declared `version`, matches already fixed in that version are skipped | [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) + [FIRST EPSS](https://www.first.org/epss/), plus the [NVD CVE API](https://nvd.nist.gov/developers/vulnerabilities) for fixed versions when you declare a `version` | No (optional `NVD_API_KEY` raises the NVD rate limit) |
 | `breach-exposure` | Accounts on your domains that appear in public data breaches | [Have I Been Pwned](https://haveibeenpwned.com) domain search | Yes: HIBP API key, and the domain verified in your HIBP dashboard |
 
 A source whose settings are missing (no products declared, no HIBP key) is skipped, not failed.
@@ -245,10 +245,11 @@ overrides where state is kept (default `.vigil`).
 |---|---|---|
 | `organization` | string | Name shown at the top of the report. |
 | `domains` | list | The domains you own. **Required.** Each must pass ownership verification before it is checked. |
-| `products` | list of `{vendor, product}` | Software you run, matched against CISA KEV. Vendor must match; product matches as a substring. |
+| `products` | list of `{vendor, product, version}` | Software you run, matched against CISA KEV. Vendor must match; product matches as a substring. `version` is optional, see [Version-aware KEV matching](#version-aware-kev-matching). |
+| `products[].version` | string or `auto` | The version you run (quote it: `"14.10"`, not `14.10`), or `auto` to read it from the machine Vigil runs on. Empty = unknown: every match is reported, as without this key. |
 | `keywords` | list | Brand words used to find lookalike domains. Defaults to the first label of each domain. |
 | `epss_threshold` | float 0–1 | Every KEV match is at least HIGH. It is raised to CRITICAL when its EPSS is at or above this, when it is known to be used in ransomware, or when CISA added it in the last 30 days. |
-| `kev_max_age_days` | int ≥ 0 | Only report KEV entries added in the last N days. `0` (default) = no limit. Vigil does not know your versions, so for endpoints and browsers use e.g. `30` to hear about new exploited bugs instead of the whole archive. |
+| `kev_max_age_days` | int ≥ 0 | Only report KEV entries added in the last N days. `0` (default) = no limit. For products without a `version`, Vigil cannot tell a patched match from a live one, so for endpoints and browsers use e.g. `30` to hear about new exploited bugs instead of the whole archive. |
 | `hibp_api_key` | string | Have I Been Pwned key for `breach-exposure`. Empty ⇒ source skipped. Use `${HIBP_API_KEY}`. |
 | `active_scan` | bool | Phase 3: allow `vigil scan` to run nuclei (active, sends traffic) against in-scope hosts. Default `false`; `vigil scan --active` overrides it for one run. |
 | `prioritize.api_key` | string | Anthropic key for LLM prioritisation of scan findings. Use `${ANTHROPIC_API_KEY}`. Present ⇒ enabled; empty ⇒ severity sort. |
@@ -265,7 +266,42 @@ overrides where state is kept (default `.vigil`).
 
 Any `${VAR}` value is read from the environment, so secrets stay out of the file.
 
+Environment variables: `VIGIL_STATE_DIR` (see `state_dir`), `NVD_API_KEY` (optional, see below).
+
 </details>
+
+### Version-aware KEV matching
+
+A KEV entry says a product has an exploited bug, not which of your installs has it. Without a version,
+Vigil reports every match, including bugs fixed years ago. Add a `version` to a product and Vigil checks
+each match against the fixed versions that NVD lists for that CVE:
+
+```yaml
+products:
+  - {vendor: google, product: chromium, version: auto}       # read from this Mac
+  - {vendor: apple, product: macos, version: auto}
+  - {vendor: fortinet, product: fortios, version: "7.4.3"}   # a server you declare by hand
+```
+
+- **Fixed in your version**: the match is skipped. The report says how many, for example
+  `kev-exposure: 2 KEV match(es) skipped: fixed in your version (...)`.
+- **Still vulnerable**: reported as before, and the detail says `You run X; NVD lists the fix in Y`.
+- **Cannot be checked** (NVD has no version range yet, is unreachable, or the version cannot be compared
+  with certainty): reported as before, and the detail says the version could not be checked. Vigil fails
+  safe: when in doubt, you get the alert.
+
+`version: auto` reads the installed version locally and never over the network. On macOS it reads the
+app's `Info.plist` for Google Chrome (`google:chromium` or `google:chrome`), Microsoft Edge, Brave,
+Firefox and Safari, and the system version for `apple:macos`. It only looks in `/Applications` and
+`~/Applications`, and never scans the disk. On Linux and Windows, or when the app is not found, the
+version is unknown and the match is reported with a note saying so. `auto` describes the machine Vigil
+runs on, so in Docker or on a server, declare the version by hand.
+
+NVD lookups go to `services.nvd.nist.gov` with only the CVE id. Responses are cached in
+`<state_dir>/nvd-cache/` for 7 days, requests are paced to NVD's limit (5 per 30 seconds without a key),
+and at most 40 CVEs are looked up per run; the rest are reported without a check and picked up by later
+runs. A free [NVD API key](https://nvd.nist.gov/developers/request-an-api-key) in `NVD_API_KEY` raises
+the limit to 50 per 30 seconds.
 
 ## Ownership verification (mandatory)
 
@@ -284,7 +320,9 @@ log; `vigil audit` checks it has not been edited.
 Why it's mandatory: the same signals that warn a defender can help an attacker pick a target. Tying
 every check to proof of control keeps Vigil a tool for watching your own house, and it is the
 foundation later phases (which will do active checks) depend on. Products are declared, not verified,
-because KEV matching only compares your list against a public catalogue and touches no system.
+because KEV matching only compares your list against a public catalogue and touches no system. When a
+product has a `version`, Vigil asks the public NVD API about the matching CVE ids only; your version,
+product list and domains are never sent anywhere.
 
 ## How it works
 
@@ -337,7 +375,7 @@ flowchart TD
 
 ```bash
 uv venv && uv pip install -e '.[dev]'
-.venv/bin/pytest            # 177 tests, all offline (HTTP mocked with respx)
+.venv/bin/pytest            # 254 tests, all offline (HTTP mocked with respx)
 ```
 
 The test suite makes no network calls, so it is safe to run in CI. The project layout, the `Source`
@@ -360,6 +398,10 @@ contract and the planned multi-agent design for later phases are documented in
   both crt.sh and Cert Spotter fail.
 - **Docker on Linux can't write to `./data`.** The container runs as uid 10001. `sudo chown 10001 data`
   or run with `--user "$(id -u):$(id -g)"`.
+- **KEV alerts for bugs your version already fixes.** Add `version` (or `version: auto` on a Mac) to
+  the product; see [Version-aware KEV matching](#version-aware-kev-matching). A detail that says the
+  version could not be checked means NVD had no usable data, so Vigil reported it rather than risk
+  missing a live one.
 - **Lots of lookalike findings.** Lower the noise by setting precise `keywords`, or treat MEDIUM
   findings as "glance" and HIGH as "act".
 

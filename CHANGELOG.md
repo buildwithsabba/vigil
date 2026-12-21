@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`0` = no limit, the default). Without version data, declaring endpoints or browsers such as
   `apple:macos` or `google:chromium` otherwise reports every historical match. Entries without a
   readable date are kept.
+- Version-aware KEV matching. A product can declare `version: "<x.y.z>"` or `version: auto`. For each
+  KEV match, Vigil reads the fixed versions from the NVD CVE API 2.0 and skips matches already fixed in
+  that version, counting them in the report (`N KEV match(es) skipped: fixed in your version`). Still
+  vulnerable matches say `You run X; NVD lists the fix in Y`. When the version is unknown, NVD has no
+  usable range, or NVD cannot be reached, the match is reported as before with a note (fail safe).
+- `version: auto` detection on macOS, local only: Info.plist of Google Chrome, Microsoft Edge, Brave,
+  Firefox and Safari, and the macOS version. Other platforms report the version as unknown.
+- NVD responses are cached in `<state_dir>/nvd-cache/` for 7 days, requests follow NVD's rate limit
+  (5 per 30 seconds, 50 with the optional `NVD_API_KEY`), and at most 40 CVEs are looked up per run.
+- Run notes from sources appear at the end of the report and in the audit log.
 
 ## [0.1.0] - 2026-12-21
 

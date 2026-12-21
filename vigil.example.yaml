@@ -11,9 +11,16 @@ domains:
 
 # Software you run, matched against CISA KEV (actively exploited CVEs)
 # and ranked with FIRST EPSS. Use vendor/product names as they appear in KEV.
+# Optional `version`: the version you run (quoted), or `auto` to read it from
+# this machine (macOS: Chrome, Edge, Brave, Firefox, Safari, macOS itself).
+# With a version, Vigil asks NVD which version fixed each matching CVE and skips
+# matches already fixed in yours. If the version is unknown or NVD has no data,
+# the match is reported as usual. Set NVD_API_KEY (free) for faster lookups.
 products:
   - {vendor: microsoft, product: exchange server}
-  - {vendor: fortinet, product: fortios}
+  - {vendor: fortinet, product: fortios, version: "7.4.3"}
+  # - {vendor: google, product: chromium, version: auto}
+  # - {vendor: apple, product: macos, version: auto}
 
 # Brand words for lookalike domains; default = domain names
 # (e.g. "example" for example.com).
@@ -25,8 +32,8 @@ keywords: []
 epss_threshold: 0.1
 
 # Only report KEV entries CISA added in the last N days (0 = no limit, the default).
-# Vigil does not know which version you run, so with no limit it reports every
-# historical match for your products, most of them long patched. For laptops,
+# For products without a `version`, Vigil cannot tell which matches you already
+# patched, so with no limit it reports every historical match. For laptops,
 # phones and browsers (e.g. apple:macos, google:chromium) 30 is a good value:
 # you hear about new exploited bugs, not the archive.
 kev_max_age_days: 0

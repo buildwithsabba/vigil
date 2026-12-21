@@ -68,7 +68,7 @@ or cheap public signals for you, restricted to assets you can prove are yours.
 
 | Source | Signal | Data source | Needs a key? |
 |---|---|---|---|
-| `ct-lookalike` | New TLS certificates for domains that look like yours (typosquats, brand + keyword) | [crt.sh](https://crt.sh) Certificate Transparency search | No |
+| `ct-lookalike` | New TLS certificates for domains that look like yours (typosquats, brand + keyword), plus a LOW notice for each new certificate issued for your own verified domains, so you can confirm it was you or your provider | [crt.sh](https://crt.sh) Certificate Transparency search (lookalikes) and [Cert Spotter](https://sslmate.com/certspotter/) (your own domains) | No |
 | `kev-exposure` | Products you declared that have actively exploited CVEs, ranked by exploitation likelihood | [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) + [FIRST EPSS](https://www.first.org/epss/) | No |
 | `breach-exposure` | Accounts on your domains that appear in public data breaches | [Have I Been Pwned](https://haveibeenpwned.com) domain search | Yes: HIBP API key, and the domain verified in your HIBP dashboard |
 
@@ -167,10 +167,11 @@ file, a decoy config or a URL like `/canary/<token>`. Because nothing real point
 interaction is already a strong signal: someone is poking where they shouldn't be.
 
 Each request becomes a `HitEvent`, which the detector classifies into a `Verdict` (how suspicious, how
-confidently, with labels like a scanner fingerprint or a burst rate). A canary token seen in a path,
-header or body is matched to its id and tags the hit as a confirmed canary trip. Suspicious hits are
-emitted as **CRITICAL `deception` findings** into the *same* report and alert pipeline as the passive
-sources, so a trip reaches you through the Markdown report, Telegram and email exactly like a KEV or
+confidently, with labels like a scanner fingerprint or a burst rate). A canary token seen in the request path or
+body is matched to its id and tags the hit as a confirmed canary trip. Every decoy hit becomes a
+`deception` finding whose severity follows the detector's confidence: **CRITICAL** at 0.8 or above
+(a triggered canary or a known scanner fingerprint always reaches this), **HIGH** from 0.5, otherwise
+**MEDIUM**. Findings go into the *same* report and alert pipeline as the passive sources, so a trip reaches you through the Markdown report, Telegram and email exactly like a KEV or
 lookalike-domain finding, with no separate console to watch.
 
 Response is **human-approved, never automatic**. The sensor produces an offender blocklist (the IPs
@@ -225,7 +226,7 @@ Telegram is left alone so you are only pinged when there is something to look at
 | `vigil watch --every N` | Same, then repeat every `N` hours (used by the Docker image, default 24). |
 | `vigil scan` | Phase 3: discover subdomains in scope (subfinder, passive), assess exposure if `active_scan` is on (nuclei, active), and prioritise the findings. |
 | `vigil scan --active` | Same, but turn active exposure scanning on for this one run; only in-scope hosts are probed. |
-| `vigil sensor` | Phase 4: run the HTTP decoy server (honeypot + canary tokens); suspicious hits become CRITICAL `deception` findings in the normal report/alert pipeline. Never blocks on its own. |
+| `vigil sensor` | Phase 4: run the HTTP decoy server (honeypot + canary tokens); decoy hits become `deception` findings (CRITICAL for canary trips and known scanners, HIGH or MEDIUM otherwise) in the normal report/alert pipeline. Never blocks on its own. |
 | `vigil audit` | Verify the hash-chained audit log has not been edited. |
 
 Global options: `--config / -c PATH` (or `VIGIL_CONFIG`) points at the config file; `VIGIL_STATE_DIR`
@@ -246,7 +247,7 @@ overrides where state is kept (default `.vigil`).
 | `domains` | list | The domains you own. **Required.** Each must pass ownership verification before it is checked. |
 | `products` | list of `{vendor, product}` | Software you run, matched against CISA KEV. Vendor must match; product matches as a substring. |
 | `keywords` | list | Brand words used to find lookalike domains. Defaults to the first label of each domain. |
-| `epss_threshold` | float 0–1 | Every KEV match is at least HIGH; one whose EPSS is at or above this is raised to CRITICAL. |
+| `epss_threshold` | float 0–1 | Every KEV match is at least HIGH. It is raised to CRITICAL when its EPSS is at or above this, when it is known to be used in ransomware, or when CISA added it in the last 30 days. |
 | `kev_max_age_days` | int ≥ 0 | Only report KEV entries added in the last N days. `0` (default) = no limit. Vigil does not know your versions, so for endpoints and browsers use e.g. `30` to hear about new exploited bugs instead of the whole archive. |
 | `hibp_api_key` | string | Have I Been Pwned key for `breach-exposure`. Empty ⇒ source skipped. Use `${HIBP_API_KEY}`. |
 | `active_scan` | bool | Phase 3: allow `vigil scan` to run nuclei (active, sends traffic) against in-scope hosts. Default `false`; `vigil scan --active` overrides it for one run. |
@@ -306,7 +307,7 @@ flowchart TD
     CT --> NEW["New findings<br/>(deduped, reported once)"]
     KEV --> NEW
     BR --> NEW
-    SENSOR -.->|"opt-in · CRITICAL hits"| NEW
+    SENSOR -.->|"opt-in · decoy hits"| NEW
 
     SG -.-> AUDIT[("Audit log<br/>hash chain")]
     NEW --> STATE[("State · SQLite<br/>seen findings · verified scope")]
@@ -355,8 +356,8 @@ contract and the planned multi-agent design for later phases are documented in
 - **`breach-exposure` returns a 401/403 error.** The HIBP key is missing or the domain is not verified
   in your Have I Been Pwned dashboard. Domain search only works for domains HIBP has confirmed you own.
 - **`ct-lookalike` sometimes reports nothing or an error.** crt.sh is public and occasionally returns
-  502/404; Vigil tolerates this and simply has nothing to report that run. It only errors if *every*
-  keyword query fails.
+  502/404; Vigil tolerates this and simply has nothing to report that run. The source only errors when
+  both crt.sh and Cert Spotter fail.
 - **Docker on Linux can't write to `./data`.** The container runs as uid 10001. `sudo chown 10001 data`
   or run with `--user "$(id -u):$(id -g)"`.
 - **Lots of lookalike findings.** Lower the noise by setting precise `keywords`, or treat MEDIUM
@@ -376,7 +377,7 @@ Planned in four phases; each is useful on its own:
    and validation that a fix worked (**partially shipped**: `vigil scan` does discovery, exposure and
    prioritisation today; remediation and validation are still to come).
 4. **Deception sensor**: a host on your network (a mini PC or Raspberry Pi) running honeypot decoys and
-   canary tokens, with heuristic detection of scanner/automated traffic, feeding CRITICAL findings into
+   canary tokens, with heuristic detection of scanner/automated traffic, feeding confidence-scored findings into
    the same alerts and staging a human-approved offender blocklist (**partially shipped**: `vigil sensor`
    runs the honeypot, canaries and detection today). Still to come as **Phase 4b**: network sniffing
    (Suricata/Zeek), optional inline blocking, and recognising specific autonomous AI attack frameworks

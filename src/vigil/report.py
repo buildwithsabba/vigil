@@ -33,6 +33,8 @@ def markdown(org: str, r: RunResult) -> str:
             if f.url:
                 lines.append(f"   {f.url}")
             lines.append("")
+    for note in getattr(r, "notes", []):
+        lines.append(f"_{note}_")
     if r.skipped:
         lines.append(f"_Not configured: {', '.join(r.skipped)}_")
     for name, err in r.errors.items():

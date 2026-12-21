@@ -19,6 +19,7 @@ class RunResult:
     total: int = 0
     errors: dict[str, str] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)    # one-line run notes from sources
 
 
 def run(config: Config, state: State) -> RunResult:
@@ -46,7 +47,10 @@ def run(config: Config, state: State) -> RunResult:
             # (products are declared, not domains, so they pass through).
             items = [f for f in items if _in_scope(f.asset, domains, config)]
             found.extend(items)
-            state.audit("source.run", src.name, {"findings": len(items)})
+            notes = list(getattr(src, "notes", None) or [])
+            result.notes.extend(f"{src.name}: {n}" for n in notes)
+            state.audit("source.run", src.name,
+                        {"findings": len(items), **({"notes": notes} if notes else {})})
 
     result.total = len(found)
     result.new = sorted(state.record(found), key=lambda f: -f.severity)

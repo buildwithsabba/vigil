@@ -5,6 +5,11 @@ wild right now. We match it against the vendor/product list the user
 declared in vigil.yaml, then enrich each match with its EPSS score (the
 probability of exploitation in the next 30 days, from FIRST.org).
 Only public feeds are read; nothing touches the organisation's systems.
+
+When a product declares a `version` (or `auto`), each match is checked
+against the fixed versions NVD lists for that CVE. A match already fixed in
+the declared version is skipped; anything that cannot be checked is
+reported as before (fail safe).
 """
 
 from __future__ import annotations
@@ -15,6 +20,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import httpx
 
+from .. import nvd, versions
 from ..config import Product
 from ..models import Finding, Severity
 from .base import Context
@@ -35,6 +41,11 @@ class _Epss:
 class KevExposure:
     name = "kev-exposure"
     description = "Actively exploited CVEs (CISA KEV) in your declared products, with EPSS"
+
+    def __init__(self, nvd_client=None, detect=versions.detect):
+        self._nvd = nvd_client      # injected in tests; built per run otherwise
+        self._detect = detect
+        self.notes: list[str] = []  # run summary lines, read by the runner
 
     def enabled(self, ctx: Context) -> bool:
         return bool(ctx.config.products)
@@ -59,11 +70,63 @@ class KevExposure:
                 if _matches(v, p):
                     matches.append((v, p))
 
-        epss = _fetch_epss(ctx.http, sorted({v["cveID"] for v, _ in matches}))
-        threshold = ctx.config.epss_threshold
-        return [self._finding(v, p, epss.get(v["cveID"]), today, threshold) for v, p in matches]
+        self.notes = []
+        checks = self._check_versions(ctx, matches)
+        kept = [(m, note) for m, (status, note) in zip(matches, checks) if status != nvd.PATCHED]
+        skipped = sorted({m[0]["cveID"] for m, (status, _) in zip(matches, checks)
+                          if status == nvd.PATCHED})
+        if skipped:
+            self.notes.append(f"{len(matches) - len(kept)} KEV match(es) skipped: fixed in your "
+                              f"version ({', '.join(skipped)}).")
 
-    def _finding(self, v: dict, p: Product, e: _Epss | None, today: date, threshold: float) -> Finding:
+        epss = _fetch_epss(ctx.http, sorted({v["cveID"] for (v, _), _ in kept}))
+        threshold = ctx.config.epss_threshold
+        return [self._finding(v, p, epss.get(v["cveID"]), today, threshold, note)
+                for (v, p), note in kept]
+
+    # -- version awareness ----------------------------------------------------
+
+    def _check_versions(self, ctx: Context,
+                        matches: list[tuple[dict, Product]]) -> list[tuple[str, str]]:
+        """(status, note) per match, same order. Status is nvd.PATCHED/VULNERABLE/UNKNOWN,
+        or "" when the product declares no version (behaviour unchanged)."""
+        out: list[tuple[str, str]] = [("", "")] * len(matches)
+        resolved: dict[int, str | None] = {}
+        for p in ctx.config.products:
+            if p.version == versions.AUTO:
+                resolved[id(p)] = self._detect(p.vendor, p.product)
+            elif p.version:
+                resolved[id(p)] = p.version
+
+        todo: list[tuple[int, str]] = []
+        for i, (_, p) in enumerate(matches):
+            if not p.version:
+                continue
+            ver = resolved.get(id(p))
+            if ver is None:
+                out[i] = (nvd.UNKNOWN, "Version check: `version: auto` could not detect the "
+                                       "installed version on this machine, so it was not checked.")
+            else:
+                todo.append((i, ver))
+        if not todo:
+            return out
+
+        client = self._nvd or nvd.NvdClient(ctx.http, ctx.config.state_dir / "nvd-cache")
+        # Newest KEV entries first, so the lookup budget goes to what matters most.
+        todo.sort(key=lambda t: str(matches[t[0]][0].get("dateAdded", "")), reverse=True)
+        for i, ver in todo:
+            v, p = matches[i]
+            vendors = {p.vendor, v.get("vendorProject", "")}
+            names = nvd.product_names(p.product, v.get("product", ""))
+            a = nvd.assess(client.get(v["cveID"]), ver, vendors, names)
+            out[i] = (a.status, f"Version check: {a.note}")
+        if getattr(client, "over_budget", 0):
+            self.notes.append(f"NVD lookup limit reached: {client.over_budget} KEV match(es) "
+                              "reported without a version check; the next run continues.")
+        return out
+
+    def _finding(self, v: dict, p: Product, e: _Epss | None, today: date, threshold: float,
+                 version_note: str = "") -> Finding:
         cve = v["cveID"]
         vendor, product = p.vendor.lower(), p.product.lower()
         added = _parse_date(v.get("dateAdded"))
@@ -94,6 +157,7 @@ class KevExposure:
             f"{(v.get('shortDescription') or '').strip()} "
             f"Required action: {(v.get('requiredAction') or 'apply vendor updates').strip()} "
             f"CISA due date for US federal agencies: {v.get('dueDate', 'n/a')}. "
+            f"{version_note} "
             "If you run an affected version, patch or mitigate first, then check logs for signs "
             "of compromise since the vulnerability became public."
         )

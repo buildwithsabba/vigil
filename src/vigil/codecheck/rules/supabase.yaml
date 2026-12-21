@@ -1,0 +1,100 @@
+# Supabase rules (SUPA). Read from SQL in the repo (supabase/migrations first, then other
+# .sql files). If the live database was changed in the dashboard, the repo is what we see.
+
+- id: SUPA-001
+  title: Table without Row Level Security
+  category: supabase
+  engine: python
+  stacks: [supabase, sql]
+  confidence: high
+  urgency: 5
+  cwe: CWE-284
+  owasp: A01:2021
+  message: >
+    A table in an API-exposed schema never gets RLS enabled. With the public anon key (which
+    ships in your website) anyone can read and write it through the Supabase REST API.
+  fix: >
+    alter table <name> enable row level security; then add explicit policies tied to
+    auth.uid() ownership or tenant membership. Tables only the server uses still need RLS
+    (with no policies, only the service role can reach them).
+  variants:
+    - {name: default, urgency: 5, confidence: high}
+    - {name: lookup, urgency: 4, confidence: high, title: Lookup table without Row Level Security}
+  examples:
+    bad:
+      - path: supabase/migrations/20240101000000_init.sql
+        code: |
+          create table public.orders (id uuid primary key, user_id uuid, total int);
+    good:
+      - path: supabase/migrations/20240101000000_init.sql
+        code: |
+          create table public.orders (id uuid primary key, user_id uuid, total int);
+          alter table public.orders enable row level security;
+          create policy "own orders" on public.orders for select using (auth.uid() = user_id);
+
+- id: SUPA-002
+  title: RLS policy that lets everyone in
+  category: supabase
+  engine: python
+  stacks: [supabase, sql]
+  confidence: high
+  urgency: 5
+  cwe: CWE-284
+  owasp: A01:2021
+  message: >
+    An RLS policy's condition is always true (or only checks that someone is logged in), so
+    it does not protect the rows: anyone, or any logged-in user, can read or change all of them.
+  fix: >
+    Tie the policy to ownership or membership, e.g. using (auth.uid() = user_id) and
+    with check (auth.uid() = user_id); keep using (true) only for data that is meant to be
+    public and read-only.
+  variants:
+    - {name: write, urgency: 5, confidence: high}
+    - {name: read, urgency: 4, confidence: high}
+    - {name: authenticated, urgency: 4, confidence: medium}
+  examples:
+    bad:
+      - path: supabase/migrations/20240101000000_init.sql
+        code: |
+          create table public.profiles (id uuid primary key, plan text);
+          alter table public.profiles enable row level security;
+          create policy "anyone can update" on public.profiles for update using (true);
+    good:
+      - path: supabase/migrations/20240101000000_init.sql
+        code: |
+          create table public.profiles (id uuid primary key, plan text);
+          alter table public.profiles enable row level security;
+          create policy "own profile" on public.profiles for update
+            using (auth.uid() = id) with check (auth.uid() = id);
+          create policy "service" on public.profiles for all to service_role using (true);
+
+- id: SUPA-003
+  title: Supabase service_role key in browser code
+  category: supabase
+  engine: python
+  stacks: [supabase]
+  confidence: high
+  urgency: 5
+  cwe: CWE-522
+  owasp: A01:2021
+  message: >
+    The service_role key bypasses every RLS policy. Here it is referenced from code that runs
+    in the browser or exposed through a public env prefix, so any visitor can get full read and
+    write access to the database.
+  fix: >
+    Use the service_role key only in server code (Edge Functions, API routes) from a variable
+    without a public prefix. If it ever shipped to a browser, rotate it now (Project Settings ->
+    API -> JWT keys).
+  examples:
+    bad:
+      - files:
+          vite.config.ts: |
+            export default {};
+          src/lib/admin.ts: |
+            export const admin = createClient(url, import.meta.env.VITE_SUPABASE_SERVICE_ROLE_KEY);
+    good:
+      - files:
+          vite.config.ts: |
+            export default {};
+          supabase/functions/admin/index.ts: |
+            const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);

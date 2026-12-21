@@ -1,0 +1,127 @@
+# Frontend and HTTP rules (XSS, CORS).
+
+- id: XSS-001
+  title: Raw HTML rendered without a sanitizer
+  category: xss
+  files: ['**/*.{tsx,jsx,ts,js,vue,svelte,html}']
+  exclude: ['**/*.{test,spec}.*', '**/__tests__/**', '**/*.stories.*']
+  confidence: high
+  urgency: 4
+  cwe: CWE-79
+  owasp: A03:2021
+  message: >
+    A non-constant value is rendered as raw HTML (dangerouslySetInnerHTML, v-html, {@html},
+    bypassSecurityTrust*) with no sanitizer in sight. If any part of it comes from users, the
+    database or an AI model, a script in it runs in your visitors' browsers and can steal
+    their session.
+  fix: >
+    Render it as text. If you really need HTML, sanitize it first with DOMPurify
+    (DOMPurify.sanitize(html)) or render markdown with react-markdown without rehype-raw.
+  variants:
+    - name: react
+      match:
+        all:
+          - regex: 'dangerouslySetInnerHTML\s*=\s*\{\{\s*__html\s*:\s*+(?P<m>(?![''"][^''"$]*[''"]\s*\}\})(?!JSON\.stringify)(?!Object\.entries\(THEMES\))(?![\w.]*(?i:safe|sanitiz|clean|purif|escaped)\w*\s*\}\})[^}\n]+)'
+          - not-near: {regex: '(?i)DOMPurify|sanitiz|purify|\bxss\s*\(|escapeHtml|escape_html|htmlEscape', lines: 25}
+    - name: vue
+      match:
+        all:
+          - regex: '(?P<m>\bv-html\s*=\s*"[^"]+")'
+          - not-near: {regex: '(?i)DOMPurify|sanitiz|purify', lines: 25}
+    - name: svelte
+      match:
+        all:
+          - regex: '(?P<m>\{@html\s+[^}]+\})'
+          - not-near: {regex: '(?i)DOMPurify|sanitiz|purify', lines: 25}
+    - name: angular
+      match:
+        regex: '(?P<m>bypassSecurityTrust(?:Html|Script|Url|ResourceUrl|Style)\s*\(\s*[^)''"`]+\))'
+  examples:
+    bad:
+      - path: src/pages/AIAnalysis.tsx
+        code: |
+          const inlineFormat = (t: string) => t.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+          export default function AIAnalysis({ text }: { text: string }) {
+            return <div dangerouslySetInnerHTML={{ __html: inlineFormat(text) }} />;
+          }
+    good:
+      - path: src/pages/Lesson.tsx
+        code: |
+          import DOMPurify from 'dompurify';
+          export default function Lesson({ html }: { html: string }) {
+            return <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }} />;
+          }
+      - path: src/components/Seo.tsx
+        code: |
+          export const Seo = ({ data }) => (
+            <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }} />
+          );
+
+- id: CORS-001
+  title: CORS lets other websites read responses
+  category: cors
+  files: ['**/*.{ts,tsx,js,jsx,mjs,cjs,py}']
+  exclude: ['**/*.{test,spec}.*', '**/__tests__/**']
+  confidence: high
+  urgency: 5
+  cwe: CWE-942
+  owasp: A05:2021
+  message: >
+    The server echoes back whatever Origin asks (or allows every origin) while also allowing
+    credentials, so any website a logged-in user visits can call your API as that user and
+    read the answers.
+  fix: >
+    Use an explicit allowlist of full origins and compare exactly; never reflect the request
+    Origin together with Access-Control-Allow-Credentials: true. Public, token-authenticated
+    APIs can use * without credentials.
+  variants:
+    - name: reflect-with-credentials
+      urgency: 5
+      match:
+        all:
+          - any:
+              - regex: '(?i)(?P<m>access-control-allow-origin[''"]?\s*[,:]\s*(?:(?:req|request)\.headers\.origin|(?:req|request)\.headers?\.get\(\s*[''"]origin[''"]\s*\)!?|req\.get\(\s*[''"]origin[''"]\s*\)|req\.header\(\s*[''"]origin[''"]\s*\)|headers\[[''"]origin[''"]\]))'
+              - regex: '(?P<m>\borigin\s*:\s*(?:true\b|\(\s*\w+\s*,\s*(?:cb|callback|done)\s*\)\s*=>\s*(?:cb|callback|done)\s*\(\s*null\s*,\s*true\s*\)))'
+              - regex: '(?P<m>allow_origins\s*=\s*\[\s*[''"]\*[''"]\s*\]|allow_origin_regex\s*=\s*[''"]\.\*[''"])'
+          - inside-file:
+              regex: '(?i)access-control-allow-credentials[''"]?\s*[,:]\s*[''"]?true|credentials\s*:\s*true|allow_credentials\s*=\s*True|supports_credentials\s*=\s*True'
+          - not-near:
+              regex: '(?i)allow(?:ed)?_?origins?\b|allowlist|whitelist|\.includes\(\s*origin|\.has\(\s*origin|ALLOWED_ORIGINS'
+              lines: 12
+    - name: star-with-session
+      urgency: 3
+      title: CORS allows every origin on a route that uses cookies
+      match:
+        all:
+          - regex: '(?i)(?P<m>access-control-allow-origin[''"]?\s*[,:]\s*[''"]\*[''"])'
+          - not: {path: '(^|/)supabase/functions/'}
+          - inside-file:
+              regex: '(?i)req\.cookies|cookies\(\)|getServerSession|set-cookie|express-session|cookie-parser|request\.cookies|req\.session'
+    - name: edge-function-boilerplate
+      urgency: 2
+      title: Supabase Edge Function allows every origin (FYI)
+      message: >
+        The function answers every origin with Access-Control-Allow-Origin: *. With bearer-token
+        auth (no cookies) this is not a hole by itself, but it lets any website call the function
+        from a visitor's browser, which matters for functions without their own auth check.
+      match:
+        all:
+          - path: '(^|/)supabase/functions/'
+          - regex: '(?i)(?P<m>access-control-allow-origin[''"]?\s*[,:]\s*[''"]\*[''"])'
+  examples:
+    bad:
+      - path: server/index.js
+        code: |
+          app.use(cors({ origin: true, credentials: true }));
+      - path: app/api/me/route.ts
+        code: |
+          export async function GET(req: Request) {
+            return new Response(JSON.stringify(await me()), { headers: {
+              'Access-Control-Allow-Origin': req.headers.get('origin')!,
+              'Access-Control-Allow-Credentials': 'true' } });
+          }
+    good:
+      - path: server/index.js
+        code: |
+          const ALLOWED_ORIGINS = ['https://app.example.com'];
+          app.use(cors({ origin: ALLOWED_ORIGINS, credentials: true }));

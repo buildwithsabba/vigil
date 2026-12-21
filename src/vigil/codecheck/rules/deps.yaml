@@ -1,0 +1,42 @@
+# Dependency rules (DEP). Matched against a local OSV index built by `vigil code-check update-db`.
+
+- id: DEP-001
+  title: Known-vulnerable dependency version
+  category: dependencies
+  engine: python
+  confidence: high
+  urgency: 5
+  cwe: CWE-1395
+  owasp: A06:2021
+  message: >
+    A package version in your lockfile is listed in the OSV vulnerability database. Vigil does
+    not prove the vulnerable code is reachable from your app; KEV (exploited in the wild) and
+    malicious-package advisories are marked.
+  fix: >
+    Upgrade the package to the fixed version shown (for a transitive dependency, upgrade the
+    direct dependency that pulls it in, or use overrides/resolutions), then reinstall and
+    commit the lockfile. Remove malicious packages and rotate secrets on machines that
+    installed them.
+  variants:
+    - {name: kev-or-critical-direct, urgency: 5, confidence: high}
+    - {name: high-direct, urgency: 4, confidence: high}
+    - {name: other, urgency: 3, confidence: high}
+  examples:
+    bad:
+      - osv:
+          - {ecosystem: npm, name: lodash, id: GHSA-test-0001, introduced: '0', fixed: 4.17.21, severity: HIGH}
+        files:
+          package.json: |
+            {"dependencies": {"lodash": "^4.17.20"}}
+          package-lock.json: |
+            {"lockfileVersion": 3, "packages": {"": {"dependencies": {"lodash": "^4.17.20"}},
+             "node_modules/lodash": {"version": "4.17.20"}}}
+    good:
+      - osv:
+          - {ecosystem: npm, name: lodash, id: GHSA-test-0001, introduced: '0', fixed: 4.17.21, severity: HIGH}
+        files:
+          package.json: |
+            {"dependencies": {"lodash": "^4.17.21"}}
+          package-lock.json: |
+            {"lockfileVersion": 3, "packages": {"": {"dependencies": {"lodash": "^4.17.21"}},
+             "node_modules/lodash": {"version": "4.17.21"}}}

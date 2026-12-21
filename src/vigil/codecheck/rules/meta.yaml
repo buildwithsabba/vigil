@@ -1,0 +1,24 @@
+# Rules about Vigil's own annotations (VIG).
+
+- id: VIG-001
+  title: vigil-ignore without a reason
+  category: meta
+  engine: python
+  confidence: high
+  urgency: 2
+  message: >
+    An inline `vigil-ignore` comment has no reason, so it is not honoured and the original
+    finding is still reported. A reason tells the next person why the check does not apply.
+  fix: >
+    Write it as `vigil-ignore RULE-ID: why it does not apply here`, or fix the finding.
+  examples:
+    bad:
+      - path: src/components/Html.tsx
+        code: |
+          // vigil-ignore XSS-001
+          export const Html = ({ v }) => <div dangerouslySetInnerHTML={{ __html: v }} />;
+    good:
+      - path: src/components/Html.tsx
+        code: |
+          // vigil-ignore XSS-001: v is static markup from our own CMS build step
+          export const Html = ({ v }) => <div dangerouslySetInnerHTML={{ __html: v }} />;

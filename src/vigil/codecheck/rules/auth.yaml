@@ -1,0 +1,251 @@
+# Authentication rules (AUTH).
+
+- id: AUTH-001
+  title: API route or function without an auth check
+  category: auth
+  engine: python
+  confidence: medium
+  urgency: 4
+  cwe: CWE-306
+  owasp: A01:2021
+  message: >
+    This server handler writes to the database or uses an admin (service-role) client, and no
+    authentication check was found in it, its imports, or a Next.js middleware that covers it.
+    Anyone who finds the endpoint can call it.
+  fix: >
+    Check the session on the server at the top of every handler, function and server action
+    (auth(), supabase.auth.getUser(), verifyIdToken, Depends(get_current_user)), deny by default,
+    and take the user id from the verified session, never from the request body. If you use
+    your own helper, list it under code_check.auth_helpers in vigil.yaml.
+  variants:
+    - {name: admin-client, urgency: 5, confidence: medium}
+    - {name: writes, urgency: 4, confidence: medium}
+    - {name: public-by-design, urgency: 3, confidence: medium}
+  examples:
+    bad:
+      - path: supabase/functions/match-partners/index.ts
+        code: |
+          Deno.serve(async (req) => {
+            const { user_id } = await req.json();
+            const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+            await admin.from('partner_matches').insert({ user_id });
+            return new Response('ok');
+          });
+      - path: app/api/notes/route.ts
+        code: |
+          export async function POST(req: Request) {
+            const data = await req.json();
+            await prisma.note.create({ data });
+            return Response.json({ ok: true });
+          }
+    good:
+      - path: supabase/functions/match-partners/index.ts
+        code: |
+          Deno.serve(async (req) => {
+            const supa = createClient(url, anon, { global: { headers: { Authorization: req.headers.get('Authorization')! } } });
+            const { data: { user } } = await supa.auth.getUser();
+            if (!user) return new Response('Unauthorized', { status: 401 });
+            const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+            await admin.from('partner_matches').insert({ user_id: user.id });
+            return new Response('ok');
+          });
+      - files:
+          middleware.ts: |
+            export async function middleware(req) { const s = await getToken({ req }); }
+            export const config = { matcher: ['/api/:path*'] };
+          next.config.js: |
+            module.exports = {};
+          app/api/notes/route.ts: |
+            export async function POST(req: Request) {
+              await prisma.note.create({ data: { text: 'x' } });
+              return Response.json({ ok: true });
+            }
+
+- id: AUTH-002
+  title: Admin check only in browser code
+  category: auth
+  engine: python
+  confidence: medium
+  urgency: 4
+  cwe: CWE-602
+  owasp: A01:2021
+  message: >
+    Admin access is decided in code that runs in the browser (or read from localStorage), and
+    no server-side role check (RLS policy, server route) was found in the repo. Anyone can flip
+    the check in the browser devtools and call the same APIs.
+  fix: >
+    Enforce roles on the server: an RLS policy or server route that reads the role from a table
+    users cannot write (or app_metadata). Keep the UI check as a convenience only.
+  variants:
+    - {name: storage, urgency: 5, confidence: high, title: Role or plan read from browser storage}
+    - {name: client-only, urgency: 4, confidence: medium}
+  examples:
+    bad:
+      - files:
+          vite.config.ts: |
+            export default {};
+          src/pages/Admin.tsx: |
+            export default function Admin() {
+              const isAdmin = localStorage.getItem('isAdmin') === 'true';
+              if (!isAdmin) return null;
+              return <AdminPanel />;
+            }
+    good:
+      - files:
+          vite.config.ts: |
+            export default {};
+          src/pages/Admin.tsx: |
+            export default function Admin() {
+              const { isAdmin } = useRoles();
+              if (!isAdmin) return null;
+              return <AdminPanel />;
+            }
+          supabase/migrations/20240101000000_roles.sql: |
+            create policy "admins" on public.reports for select using (public.is_admin(auth.uid()));
+
+- id: AUTH-003
+  title: Role or plan taken from user-editable metadata
+  category: auth
+  files: ['**/*.{sql,ts,tsx,js,jsx,mjs,py}']
+  confidence: high
+  urgency: 5
+  cwe: CWE-269
+  owasp: A01:2021
+  message: >
+    A role, plan or permission is read from user_metadata / raw_user_meta_data. Users can set
+    that themselves (signUp options.data, auth.updateUser), so they can make themselves admin or
+    premium.
+  fix: >
+    Read roles and plans from app_metadata (server-only) or a roles table users cannot write.
+    At signup, assign a fixed default role and ignore metadata.
+  variants:
+    - name: sql
+      files: ['**/*.sql']
+      match:
+        all:
+          - regex: '(?i)(?P<m>(?:raw_user_meta_data|''?user_metadata''?)\s*(?:->>?|#>>?)\s*''(?:role|roles|is_admin|admin|plan|tier|subscription_\w+|subscription|is_pro|credits|permissions|account_type|user_type)'')'
+          - &guarded
+            not-near:
+              regex: '(?i)(?:<>|!=)\s*''admin''|not\s+in\s*\([^)]*''admin''|\bin\s*\(\s*''[a-z_]+''(?:\s*,\s*''[a-z_]+'')*\s*\)|case\s+when'
+              lines: 8
+    - name: sql-guarded
+      files: ['**/*.sql']
+      confidence: medium
+      urgency: 3
+      title: Role from user metadata (with an allowlist nearby)
+      message: >
+        A role is read from raw_user_meta_data, with what looks like an allowlist nearby.
+        Check that the allowed values never include a privileged role or a paid plan.
+      match:
+        all:
+          - regex: '(?i)(?P<m>(?:raw_user_meta_data|''?user_metadata''?)\s*(?:->>?|#>>?)\s*''(?:role|roles|is_admin|admin|plan|tier|subscription_\w+|subscription|is_pro|credits|permissions|account_type|user_type)'')'
+          - near:
+              regex: '(?i)(?:<>|!=)\s*''admin''|not\s+in\s*\([^)]*''admin''|\bin\s*\(\s*''[a-z_]+''(?:\s*,\s*''[a-z_]+'')*\s*\)|case\s+when'
+              lines: 8
+    - name: server-code
+      where: server
+      files: ['**/*.{ts,tsx,js,jsx,mjs,py}']
+      match:
+        regex: '(?P<m>user_metadata\s*(?:\?\.|\.|\[\s*[''"])\s*(?:role|roles|is_admin|isAdmin|admin|plan|tier|isPro|is_pro|credits|permissions)\b)'
+  examples:
+    bad:
+      - path: supabase/migrations/20240101000000_roles.sql
+        code: |
+          create policy "admins read all" on public.orders for select
+            using ((auth.jwt() -> 'user_metadata' ->> 'role') = 'admin');
+    good:
+      - path: supabase/migrations/20240101000000_roles.sql
+        code: |
+          create policy "admins read all" on public.orders for select
+            using ((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+
+- id: AUTH-005
+  title: JWT read without verifying the signature
+  category: auth
+  where: server
+  files: ['**/*.{ts,tsx,js,jsx,mjs,cjs,py}']
+  exclude: ['**/*.{test,spec}.*', '**/__tests__/**', '**/tests/**']
+  confidence: high
+  urgency: 5
+  cwe: CWE-347
+  owasp: A07:2021
+  message: >
+    A JSON Web Token is decoded and trusted without checking its signature (or verification is
+    turned off, or the "none" algorithm is allowed). Anyone can write a token that says
+    "role: admin" and the server will believe it.
+  fix: >
+    Verify with a pinned algorithm list, issuer and audience (jwt.verify(token, key,
+    { algorithms: ['RS256'] }), jose jwtVerify, PyJWT jwt.decode(..., algorithms=[...])), or
+    let your auth provider do it (supabase.auth.getUser / getClaims).
+  variants:
+    - name: decode
+      match:
+        all:
+          - regex: '(?P<m>\bjwt\s*\.\s*decode\s*\(|\bdecodeJwt\s*\(|\bjwtDecode\s*\(|\bjwt_decode\s*\()'
+          - not-inside-file: {regex: '\bjwt\s*\.\s*verify\s*\(|jwtVerify\s*\(|algorithms\s*='}
+          - not: {path: '\.py$'}
+    - name: verify-off
+      match:
+        regex: '(?P<m>(?:verify_signature[''"]?\s*:\s*False|\bverify\s*=\s*False(?=[^\n]*jwt)|jwt\.decode\([^)]*verify\s*=\s*False|algorithms\s*[:=]\s*\[[^\]]*[''"]none[''"]|ignoreExpiration\s*:\s*true[^\n]*algorithms))'
+    - name: manual-decode
+      confidence: medium
+      urgency: 4
+      title: JWT payload decoded by hand and trusted
+      match:
+        regex: '(?P<m>atob\s*\(\s*[\w.]+\s*\.\s*split\(\s*[''"]\.[''"]\s*\)\s*\[\s*1\s*\]|(?:base64url|base64)\w*\.?decode\w*\s*\([^)\n]*split\(\s*[''"]\.[''"]\s*\)\s*\[\s*1\s*\]|decodeBase64Url\s*\([^)\n]*\[\s*1\s*\])'
+  examples:
+    bad:
+      - path: app/api/admin/route.ts
+        code: |
+          import jwt from 'jsonwebtoken';
+          export async function GET(req: Request) {
+            const claims = jwt.decode(req.headers.get('authorization')!.slice(7)) as any;
+            if (claims.role !== 'admin') return new Response('no', { status: 403 });
+            return Response.json(await listUsers());
+          }
+      - path: api/auth.py
+        code: |
+          claims = jwt.decode(token, options={"verify_signature": False})
+    good:
+      - path: app/api/admin/route.ts
+        code: |
+          import jwt from 'jsonwebtoken';
+          export async function GET(req: Request) {
+            const claims = jwt.verify(token, process.env.JWT_PUBLIC_KEY!, { algorithms: ['RS256'] });
+            return Response.json(claims);
+          }
+
+- id: AUTH-006
+  title: Hardcoded or fallback JWT/session secret
+  category: auth
+  files: ['**/*.{ts,tsx,js,jsx,mjs,cjs,py}']
+  exclude: ['**/*.{test,spec}.*', '**/__tests__/**', '**/tests/**']
+  confidence: high
+  urgency: 5
+  cwe: CWE-798
+  owasp: A07:2021
+  message: >
+    Tokens or sessions are signed with a secret written in the code (or a fallback used when the
+    env variable is missing). Anyone who reads the code can sign their own valid tokens.
+  fix: >
+    Load a random 256-bit secret from the environment with no fallback (fail at startup if it
+    is missing) and rotate it, which signs everyone out.
+  match:
+    any:
+      - regex: '\bjwt\s*\.\s*(?:sign|verify)\s*\([^,()]+,\s*(?P<m>[''"`][^''"`\n]{1,}[''"`])'
+      - regex: '(?P<m>\b(?:JWT|SESSION|AUTH|NEXTAUTH|COOKIE|TOKEN|APP|SIGNING)_SECRET\w*\s*(?:\|\||\?\?)\s*[''"`][^''"`\n]*[''"`])'
+      - regex: '(?P<m>os\.(?:environ\.get|getenv)\(\s*[''"]\w*(?:SECRET|JWT)\w*[''"]\s*,\s*[''"][^''"\n]+[''"]\s*\))'
+      - regex: '(?m)^\s*(?P<m>SECRET_KEY\s*=\s*[''"][^''"\n]+[''"])'
+      - regex: '(?P<m>app\.secret_key\s*=\s*[''"][^''"\n]+[''"]|app\.config\[\s*[''"](?:SECRET_KEY|JWT_SECRET_KEY)[''"]\s*\]\s*=\s*[''"][^''"\n]+[''"])'
+  examples:
+    bad:
+      - path: lib/auth.ts
+        code: |
+          const secret = process.env.JWT_SECRET || 'dev-secret';
+          export const sign = (u) => jwt.sign({ sub: u.id }, secret, { expiresIn: '1h' });
+    good:
+      - path: lib/auth.ts
+        code: |
+          const secret = process.env.JWT_SECRET;
+          if (!secret) throw new Error('JWT_SECRET missing');
+          export const sign = (u) => jwt.sign({ sub: u.id }, secret, { expiresIn: '1h' });

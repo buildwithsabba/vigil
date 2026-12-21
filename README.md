@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="Vigil. Know before it hits. Open-source early warning for the domains and software you own." width="100%">
+<img src="https://raw.githubusercontent.com/buildwithsabba/vigil/main/docs/banner.svg" alt="Vigil. Know before it hits. Open-source early warning for the domains and software you own." width="100%">
 
 <br>
 <br>
@@ -22,7 +22,7 @@
 ---
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Vigil demo: mint a canary token, an attacker uses it with sqlmap, the sensor raises an alert and stages the IP for your approval" width="860">
+  <img src="https://raw.githubusercontent.com/buildwithsabba/vigil/main/docs/demo.gif" alt="Vigil demo: mint a canary token, an attacker uses it with sqlmap, the sensor raises an alert and stages the IP for your approval" width="860">
 </p>
 <p align="center"><sub>Real output, recorded with <a href="docs/demo/demo.tape">vhs</a>: a canary is minted, an attacker hits it, Vigil alerts and stages the IP for you to approve.</sub></p>
 
@@ -423,7 +423,7 @@ flowchart TD
   recorded and the others still run.
 - Adding a source: implement the `Source` protocol in `src/vigil/sources/`, register it in
   `sources/__init__.py`, keep it passive, and make each finding's `asset` a domain in scope (or a
-  declared `vendor:product`). See [docs/architecture.md](docs/architecture.md).
+  declared `vendor:product`). See [docs/architecture.md](https://github.com/buildwithsabba/vigil/blob/main/docs/architecture.md).
 
 ## Development
 
@@ -434,7 +434,7 @@ uv venv && uv pip install -e '.[dev]'
 
 The test suite makes no network calls, so it is safe to run in CI. The project layout, the `Source`
 contract and the planned multi-agent design for later phases are documented in
-[docs/architecture.md](docs/architecture.md).
+[docs/architecture.md](https://github.com/buildwithsabba/vigil/blob/main/docs/architecture.md).
 
 ## Troubleshooting
 
@@ -481,7 +481,7 @@ Planned in four phases; each is useful on its own:
 
 Phase 4b and parts of Phase 3 (remediation, validation) are still to come. Vigil will never
 "hack back": responses stay inside your own environment, and active checks only ever touch hosts you
-have proven you own. See [docs/architecture.md](docs/architecture.md) for the agent layout.
+have proven you own. See [docs/architecture.md](https://github.com/buildwithsabba/vigil/blob/main/docs/architecture.md) for the agent layout.
 
 The intended shape is **open core**: this Community edition (everything in this repo, AGPL-3.0) stays
 free and self-hostable, and a later Sensor/Pro edition packages the phase-4 appliance with managed
@@ -495,8 +495,8 @@ that shipped appliance, not to this open source core.
 - [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md): defensive use on assets you own or are authorised to assess.
 - [SECURITY.md](SECURITY.md): how to report a vulnerability in Vigil.
 - [CONTRIBUTING.md](CONTRIBUTING.md): including the clean-room rule.
-- [docs/design-provenance.md](docs/design-provenance.md): what public sources the design draws on.
-- [docs/architecture.md](docs/architecture.md): components, data flow, how to add a source.
+- [docs/design-provenance.md](https://github.com/buildwithsabba/vigil/blob/main/docs/design-provenance.md): what public sources the design draws on.
+- [docs/architecture.md](https://github.com/buildwithsabba/vigil/blob/main/docs/architecture.md): components, data flow, how to add a source.
 
 ## License
 

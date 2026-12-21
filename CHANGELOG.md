@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The package is published on PyPI as **`vigil-security`** (the name `vigil` was taken). The command
+  is still `vigil`. Version bumped to 0.2.0; a tag `v0.2.0` triggers the release workflow, which
+  publishes through PyPI Trusted Publishing.
+
 ### Added
 
 - **Finding triage.** Each finding now has a status (`open`, `resolved`, `ignored`) with a note and a

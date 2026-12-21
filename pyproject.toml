@@ -1,6 +1,6 @@
 [project]
-name = "vigil"
-version = "0.1.0"
+name = "vigil-security"
+version = "0.2.0"
 description = "Open source early warning for your own attack surface: know you're being targeted before the attack."
 readme = "README.md"
 license = "AGPL-3.0-or-later"

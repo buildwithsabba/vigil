@@ -43,7 +43,7 @@ RULES_DIR = Path(__file__).parent / "rules"
 CONFIDENCE = ("low", "medium", "high")
 CONF_RANK = {c: i for i, c in enumerate(CONFIDENCE)}
 CAP = {"low": 3, "medium": 4, "high": 5}
-DOCS_BASE = "https://thevigil.dev/code-check/rules/"
+DOCS_BASE = "https://github.com/buildwithsabba/vigil/blob/main/docs/code-check/rules.md#"
 
 _RULE_KEYS = {"id", "title", "category", "stacks", "files", "exclude", "where", "confidence",
               "urgency", "cwe", "owasp", "message", "fix", "docs", "match", "variants",

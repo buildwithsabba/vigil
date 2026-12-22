@@ -83,3 +83,8 @@ def test_pem_and_service_account_need_real_key_material():
     sa = '{"type": "service_' + 'account", "project_id": "p", "private_key": "' + header
     assert any(h.provider.startswith("Google") for h in find_secrets(sa + "\\n" + body + '"}'))
     assert not find_secrets('detects "type": "service_' + 'account" JSON files')
+
+
+def test_a_full_length_placeholder_is_not_a_key():
+    from vigil.codecheck.redact import find_secrets
+    assert not list(find_secrets("STRIPE_SECRET_KEY=sk_" + "live_" + "x" * 24))

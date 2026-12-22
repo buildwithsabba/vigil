@@ -2,6 +2,7 @@
 venv/
 .vigil/
 data/
+!tests/codecheck/data/
 reports/
 .env
 __pycache__/

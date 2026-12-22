@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS audit (
 CREATE TABLE IF NOT EXISTS assets (
     host TEXT PRIMARY KEY, domain TEXT, source TEXT, first_seen TEXT, last_seen TEXT
 );
+CREATE TABLE IF NOT EXISTS outbox (
+    channel TEXT, fingerprint TEXT, PRIMARY KEY (channel, fingerprint)
+);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
 
@@ -116,6 +120,34 @@ class State:
             new.append(f)
         self.db.commit()
         return new
+
+    # --- alerts not delivered yet ----------------------------------------
+    def queue_alerts(self, channel: str, fingerprints: list[str]) -> None:
+        self.db.executemany("INSERT OR IGNORE INTO outbox VALUES (?,?)",
+                            [(channel, fp) for fp in fingerprints])
+        self.db.commit()
+
+    def alerts_sent(self, channel: str, fingerprints: list[str]) -> None:
+        self.db.executemany("DELETE FROM outbox WHERE channel=? AND fingerprint=?",
+                            [(channel, fp) for fp in fingerprints])
+        self.db.commit()
+
+    def unsent_alerts(self, channel: str) -> list[Finding]:
+        """Findings still open whose alert never reached `channel`."""
+        rows = self.db.execute(
+            "SELECT f.* FROM outbox o JOIN findings f USING (fingerprint) "
+            "WHERE o.channel=? AND f.status='open' ORDER BY f.severity DESC", (channel,)).fetchall()
+        return [row_to_finding(r) for r in rows]
+
+    # --- small settings Vigil keeps for itself (JSON values) ---------------
+    def get_meta(self, key: str, default=None):
+        row = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return json.loads(row["value"]) if row else default
+
+    def set_meta(self, key: str, value) -> None:
+        self.db.execute("INSERT INTO meta VALUES (?,?) ON CONFLICT(key) DO UPDATE SET "
+                        "value=excluded.value", (key, json.dumps(value)))
+        self.db.commit()
 
     # --- triage ---------------------------------------------------------
     def list_findings(self, status: str | tuple[str, ...] = "open") -> list[sqlite3.Row]:

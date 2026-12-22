@@ -100,7 +100,7 @@ def quiet_watch(monkeypatch):
     monkeypatch.setattr(vcli, "deliver", lambda *a, **k: [])
     sent = []
     monkeypatch.setattr("vigil.notify.send_alert",
-                        lambda token, chat, text, findings=None, **k: sent.append(findings))
+                        lambda token, chat, text, findings=None, **k: sent.append(findings) if findings else None)
     return sent
 
 

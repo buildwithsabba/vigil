@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.0] - 2026-12-22
 
+### Fixed
+
+- **An alert is no longer lost when it cannot be sent.** A finding was marked as seen before its
+  message left, so with no network it was never reported. Unsent alerts now go out with the next run.
+- The Docker image installs `vigil-security` (the build looked for the old package name), and Compose
+  can run the Telegram buttons (`--profile telegram`).
+
 ### Changed
 
 - **code-check is much quieter on real projects.** After a run on 30 public apps: the standard CORS
@@ -19,6 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   accepts re-fetching the payment from the provider; AUTH-002 reports once per project.
 
 ### Added
+
+- **Signs of life.** `vigil watch` says every 7 days that it is working, reports a check that keeps
+  failing (and its recovery), a crash, and a period in which nothing was checked;
+  `vigil telegram-listen` notices when `watch` has stopped. `heartbeat.ping_url` supports an outside
+  monitor. On by default when Telegram or email is set; `heartbeat.every_days: 0` turns the
+  periodic message off.
+- **Every change checked on GitHub.** `vigil code-check setup-github` writes the workflow. On a pull
+  request only new problems fail the job (`--new-since REF`); findings appear on the changed lines
+  (`--format github`) and in the job summary, also on private repositories without code scanning.
 
 - **`vigil code-check`.** Offline check of your own repository for common security mistakes: payment
   webhooks without signature verification, prices from the client, success pages that grant

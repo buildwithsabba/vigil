@@ -20,6 +20,7 @@ class RunResult:
     errors: dict[str, str] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)    # one-line run notes from sources
+    checked: list[str] = field(default_factory=list)  # sources that ran without an error
 
 
 def run(config: Config, state: State) -> RunResult:
@@ -47,6 +48,7 @@ def run(config: Config, state: State) -> RunResult:
             # (products are declared, not domains, so they pass through).
             items = [f for f in items if _in_scope(f.asset, domains, config)]
             found.extend(items)
+            result.checked.append(src.name)
             notes = list(getattr(src, "notes", None) or [])
             result.notes.extend(f"{src.name}: {n}" for n in notes)
             state.audit("source.run", src.name,

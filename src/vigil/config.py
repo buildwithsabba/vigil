@@ -67,6 +67,14 @@ class CodeCheckConfig:
 
 
 @dataclass
+class HeartbeatConfig:
+    """`heartbeat:` in vigil.yaml: how Vigil shows it is still working."""
+    every_days: int = 7        # a "still working" message every N days (0 = never)
+    expect_hours: int = 24     # how often `vigil watch` is scheduled, to notice missed runs
+    ping_url: str = ""         # outside monitor to ping after each run (e.g. healthchecks.io)
+
+
+@dataclass
 class Config:
     organization: str
     domains: list[str]
@@ -84,6 +92,7 @@ class Config:
     prioritize: PrioritizeConfig = field(default_factory=PrioritizeConfig)
     state_dir: Path = Path(".vigil")
     code_check: CodeCheckConfig = field(default_factory=CodeCheckConfig)
+    heartbeat: HeartbeatConfig = field(default_factory=HeartbeatConfig)
 
 
 def _env(value: str, fallback: dict[str, str] | None = None) -> str:
@@ -126,11 +135,24 @@ def read_dotenv(path: str | Path) -> dict[str, str]:
     return out
 
 
-def _non_negative_int(value, name: str) -> int:
+def heartbeat_config(raw, env) -> HeartbeatConfig:
+    raw = raw or {}
+    if not isinstance(raw, dict):
+        raise ValueError("heartbeat must be a mapping")
+    hours = _non_negative_int(raw.get("expect_hours", 24), "heartbeat.expect_hours", "hours")
+    url = str(env(raw.get("ping_url", "")) or "").strip()
+    if url and not url.startswith("https://"):
+        raise ValueError("heartbeat.ping_url must start with https://")
+    return HeartbeatConfig(
+        every_days=_non_negative_int(raw.get("every_days", 7), "heartbeat.every_days"),
+        expect_hours=hours or 24, ping_url=url)
+
+
+def _non_negative_int(value, name: str, unit: str = "days") -> int:
     try:
         n = int(value or 0)
     except (TypeError, ValueError):
-        raise ValueError(f"{name} must be a whole number of days, got {value!r}") from None
+        raise ValueError(f"{name} must be a whole number of {unit}, got {value!r}") from None
     if n < 0:
         raise ValueError(f"{name} must be 0 (no limit) or a positive number of days, got {n}")
     return n
@@ -260,4 +282,5 @@ def load(path: str | Path) -> Config:
         ),
         state_dir=Path(os.environ.get("VIGIL_STATE_DIR", raw.get("state_dir", ".vigil"))),
         code_check=code_check_config(raw.get("code_check")),
+        heartbeat=heartbeat_config(raw.get("heartbeat"), env),
     )

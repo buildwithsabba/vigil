@@ -116,7 +116,14 @@ never shows up as "Act today". Secret values are never printed: reports show the
 - **Excluding paths:** `.vigilignore` (gitignore syntax) or `code_check.exclude` in `vigil.yaml`.
 - **Pre-commit:** add the `vigil-code-check` hook from this repository (checks staged files, blocks only
   urgency 5).
-- **GitHub:** `uses: buildwithsabba/vigil/action/code-check@<tag>` uploads SARIF to code scanning.
+- **GitHub, on every change:** run `vigil code-check setup-github` in your repository once and commit
+  the file it writes. From then on GitHub checks each pull request and each push to main, on its own
+  machines, even when your computer is off. On a pull request only problems the change *adds* can fail
+  the check (`--new-since`); on a push everything counts except your baseline. Problems show on the
+  changed lines, in the job summary and, where your GitHub plan includes it, in the Security tab.
+  Two things to know: a failed check blocks a merge only if you require `code-check` in the branch
+  rules, and a push straight to main is checked after it lands, so set your host to wait for GitHub
+  checks before it deploys.
 - **Alerts:** with a `code_check:` block in `vigil.yaml`, `vigil watch` checks the listed paths, sends
   one Telegram/email summary of new findings with the usual triage buttons, and marks findings that no
   longer match as resolved (audit-logged). `vigil code-check --notify` does the same once.
@@ -174,6 +181,23 @@ Everything Vigil keeps lives in `./data`: `vigil.yaml`, the `.vigil/` state dire
 findings, verified scope, audit log) and `reports/`. The container runs as the unprivileged user
 `vigil` (uid 10001); on a Linux host, make `./data` writable for it (`sudo chown 10001 data`) or add
 `--user "$(id -u):$(id -g)"`.
+
+### Signs of life
+
+Silence should mean "nothing found", not "stopped working". On the channels you already use for
+alerts, Vigil also tells you:
+
+- every 7 days, that it is working, how many checks it ran and what it could not check;
+- when a check fails twice in a row, or `vigil watch` crashes, and when it works again;
+- when nothing was checked for longer than expected. `vigil telegram-listen` says so while it is
+  happening; otherwise the next run does.
+
+An alert that cannot be sent (no network, Telegram down) is kept and sent by the next run.
+
+If the whole machine is off, nothing on it can warn you. Set `heartbeat.ping_url` to an address from
+an outside "dead man's switch" service: Vigil opens it after each run, sending no data, and the
+service writes to you when the visits stop. For checks that do not depend on your computer, run Vigil
+with Docker on a small server; add `--profile telegram` to `docker compose up -d` for the buttons.
 
 ### Phase 3: active scanning and prioritisation
 
@@ -428,6 +452,9 @@ allows one `getUpdates` consumer per bot.
 | `domains` | list | The domains you own. **Required.** Each must pass ownership verification before it is checked. |
 | `products` | list of `{vendor, product, version}` | Software you run, matched against CISA KEV. Vendor must match; product matches as a substring. `version` is optional, see [Version-aware KEV matching](#version-aware-kev-matching). |
 | `products[].version` | string or `auto` | The version you run (quote it: `"14.10"`, not `14.10`), or `auto` to read it from the machine Vigil runs on. Empty = unknown: every match is reported, as without this key. |
+| `heartbeat.every_days` | number | A "still working" message every N days (default 7, 0 = never). |
+| `heartbeat.expect_hours` | number | How often you schedule `vigil watch` (default 24); used to notice missed runs. |
+| `heartbeat.ping_url` | https URL or `${VAR}` | Opened after each run, for an outside monitor. No data is sent. |
 | `keywords` | list | Brand words used to find lookalike domains. Defaults to the first label of each domain. |
 | `epss_threshold` | float 0–1 | Every KEV match is at least HIGH. It is raised to CRITICAL when its EPSS is at or above this, when it is known to be used in ransomware, or when CISA added it in the last 30 days. |
 | `kev_max_age_days` | int ≥ 0 | Only report KEV entries added in the last N days. `0` (default) = no limit. For products without a `version`, Vigil cannot tell a patched match from a live one, so for endpoints and browsers use e.g. `30` to hear about new exploited bugs instead of the whole archive. |
@@ -564,7 +591,7 @@ flowchart TD
 
 ```bash
 uv venv && uv pip install -e '.[dev]'
-.venv/bin/pytest            # 494 tests, all offline (HTTP mocked with respx)
+.venv/bin/pytest            # 520 tests, all offline (HTTP mocked with respx)
 ```
 
 The test suite makes no network calls, so it is safe to run in CI. The project layout, the `Source`

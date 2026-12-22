@@ -746,9 +746,14 @@ class Listener:
             self._save_offset()
         return len(updates)
 
-    def run_forever(self, should_stop: Callable[[], bool] = lambda: False) -> None:
+    def run_forever(self, should_stop: Callable[[], bool] = lambda: False,
+                    each_poll: Callable[[], object] = lambda: None) -> None:
         failures = 0
         while not should_stop():
+            try:
+                each_poll()
+            except Exception as exc:  # the buttons must keep working
+                log.error("self-check failed: %s", type(exc).__name__)
             try:
                 self.poll_once()
                 failures = 0

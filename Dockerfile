@@ -26,7 +26,7 @@ ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_ROOT_USER_ACTION=igno
     PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 LABEL org.opencontainers.image.title="vigil" \
       org.opencontainers.image.description="Open source early warning for your own attack surface" \
-      org.opencontainers.image.licenses="Apache-2.0"
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
 
 # subfinder (passive) and nuclei (active) ship as static binaries from the
 # tools stage. A missing one would only disable its own step, but they are
@@ -35,7 +35,7 @@ COPY --from=tools /go/bin/subfinder /usr/local/bin/subfinder
 COPY --from=tools /go/bin/nuclei /usr/local/bin/nuclei
 
 RUN --mount=type=bind,from=build,source=/wheels,target=/wheels \
-    pip install --no-index --find-links=/wheels vigil \
+    pip install --no-index --find-links=/wheels vigil-security \
  && useradd --create-home --home-dir /home/vigil --uid 10001 --shell /usr/sbin/nologin vigil \
  && mkdir -p /data && chown vigil:vigil /data /home/vigil
 

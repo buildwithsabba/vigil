@@ -10,3 +10,17 @@ services:
       - path: .env            # HIBP_API_KEY, TELEGRAM_* (optional)
         required: false
     restart: unless-stopped
+
+  # The buttons under the Telegram alerts, and the warning when the daily check stops running.
+  # Only with Telegram configured: docker compose --profile telegram up -d
+  telegram:
+    image: vigil:dev
+    depends_on: [vigil]
+    profiles: [telegram]
+    command: ["telegram-listen"]
+    volumes:
+      - ./data:/data
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped

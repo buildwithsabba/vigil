@@ -10,7 +10,8 @@ from pathlib import Path
 import typer
 
 from . import config as cfgmod
-from .notify import deliver
+from . import health
+from .notify import deliver, resend
 from .report import markdown
 from .runner import run
 from .scope import ScopeGuard
@@ -73,6 +74,15 @@ notify:
   smtp_password: ${SMTP_PASSWORD}
   email_from: ""
   email_to: ""
+
+# Vigil tells you it is still working, and when a check stops working. The message goes to
+# the same channels as the alerts.
+heartbeat:
+  every_days: 7              # "still working" message; 0 = never
+  expect_hours: 24           # how often you schedule `vigil watch`
+  # Pinged after each run, so an outside monitor can warn you when this machine is off
+  # (any "dead man's switch" service, e.g. healthchecks.io). Nothing else is sent.
+  ping_url: ""
 
 # Optional: check your own code (offline) on every `vigil watch`, and alert on new
 # findings. Empty paths = off. `vigil code-check PATH` works without this block.
@@ -139,16 +149,40 @@ def watch(
     """Run every source on the verified domains and report what is new."""
     while True:
         c, s = _load(path)
-        r = run(c, s)
-        deliver(markdown(c.organization, r), c.notify, has_news=bool(r.new), findings=r.new,
-                org=c.organization)
-        if c.code_check.paths:
-            from .codecheck.cli import watch_code_check
-            watch_code_check(c, s)
+        code = _watch_once(c, s, every)
         s.db.close()
         if every <= 0:
-            raise typer.Exit(0 if r.domains else 2)
+            raise typer.Exit(code)
         time.sleep(every * 3600)
+
+
+def _watch_once(c, s, every: int = 0) -> int:
+    """One run. A crash is reported like any other failing check instead of ending in silence."""
+    checked: set[str] = set()
+    problems: dict[str, str] = {}
+    skipped: list[str] = []
+    try:
+        resend(c.notify, s, org=c.organization)
+        r = run(c, s)
+        checked |= set(r.checked) | {f"domain {d}" for d in r.domains}
+        problems.update(r.errors)
+        problems.update({f"domain {d}": "ownership proof not found (vigil scope show)"
+                         for d in c.domains if d not in r.domains})
+        skipped = r.skipped
+        code = 0 if r.domains else 2
+        deliver(markdown(c.organization, r), c.notify, has_news=bool(r.new), findings=r.new,
+                org=c.organization, state=s)
+        if c.code_check.paths:
+            from .codecheck.cli import watch_code_check
+            ok, bad = watch_code_check(c, s)
+            checked |= ok
+            problems.update(bad)
+    except Exception as exc:
+        typer.echo(f"❌ watch failed: {type(exc).__name__}: {exc}", err=True)
+        problems["watch"] = f"{type(exc).__name__}: {exc}"
+        code = 1
+    health.after_run(c, s, checked=checked, problems=problems, skipped=skipped, every=every)
+    return code
 
 
 @app.command()
@@ -168,7 +202,7 @@ def scan(
         c.active_scan = True
     r = run_scan(c, s)
     deliver(scan_markdown(c.organization, r), c.notify, has_news=bool(r.new), findings=r.new,
-                org=c.organization)
+                org=c.organization, state=s)
     s.db.close()
     raise typer.Exit(0 if r.domains else 2)
 
@@ -347,7 +381,7 @@ def telegram_listen(path: str = ConfigOpt):
     typer.echo(f"Send to tech: {'on, to ' + n.tech_name if n.tech_chat_id else 'off'} "
                "(vigil telegram-setup --tech).")
     try:
-        listener.run_forever()
+        listener.run_forever(each_poll=health.Overdue(c, s))
     except KeyboardInterrupt:
         typer.echo("\nStopped.")
 

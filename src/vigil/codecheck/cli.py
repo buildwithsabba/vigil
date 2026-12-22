@@ -9,7 +9,7 @@ from typer.core import TyperGroup
 
 from .. import config as cfgmod
 
-FORMATS = ("md", "json", "sarif")
+FORMATS = ("md", "json", "sarif", "github")
 FAIL_ON = ("none", "5", "4", "3", "2")
 
 
@@ -49,7 +49,7 @@ def build_options(cc, *, min_confidence: str | None = None, rules: str = "",
 @app.command("scan")
 def scan(
     path: str = typer.Argument(".", help="Directory to check (your own code, on disk)."),
-    fmt: str = typer.Option("md", "--format", "-f", help="md, json or sarif."),
+    fmt: str = typer.Option("md", "--format", "-f", help="md, json, sarif or github (annotations)."),
     output: str = typer.Option("", "--output", "-o", help="Write the report to this file."),
     min_confidence: str = typer.Option("", "--min-confidence",
                                        help="high, medium (default) or low."),
@@ -62,6 +62,8 @@ def scan(
     update_baseline: bool = typer.Option(False, "--update-baseline",
                                          help="Accept every current finding into the baseline."),
     new_only: bool = typer.Option(False, "--new-only", help="Only findings not in the baseline."),
+    new_since: str = typer.Option("", "--new-since",
+                                  help="Only findings that were not there at this git ref."),
     staged: bool = typer.Option(False, "--staged", help="Only files staged for commit."),
     changed: str = typer.Option("", "--changed", help="Only files changed since this git ref."),
     rules: str = typer.Option("", "--rules", help="Only these rule ids, comma separated."),
@@ -74,6 +76,7 @@ def scan(
     """Check a directory for common security mistakes. Offline: no network calls."""
     from . import baseline as bl
     from .engine import check
+    from .github import annotations
     from .output import markdown, to_json, to_sarif
 
     if fmt not in FORMATS:
@@ -113,8 +116,20 @@ def scan(
         if not known:
             res.notes.append(f"No baseline at {bpath}: every finding counts as new.")
         res.findings = [cf for cf in res.findings if cf.finding.fingerprint not in known]
+    if new_since:
+        from .since import BaseNotFound, fingerprints_at
+        try:
+            before = fingerprints_at(res.root, new_since, opts, res.asset)
+        except BaseNotFound as exc:
+            typer.echo(f"❌ --new-since {new_since}: {exc}", err=True)
+            raise typer.Exit(2)
+        total = len(res.findings)
+        res.findings = [cf for cf in res.findings if cf.finding.fingerprint not in before]
+        res.notes.append(f"Only what is new since {new_since[:12]}: "
+                         f"{total - len(res.findings)} earlier finding(s) not shown.")
 
-    text = {"md": markdown, "json": to_json, "sarif": to_sarif}[fmt](res)
+    text = {"md": markdown, "json": to_json, "sarif": to_sarif,
+            "github": annotations}[fmt](res)
     if output:
         Path(output).write_text(text)
         typer.echo(f"Wrote {output}", err=True)
@@ -154,9 +169,34 @@ def _record_and_push(state, notify_cfg, organization: str, res, min_confidence: 
     sub = type(res)(**{**res.__dict__,
                        "findings": [cf for cf in res.findings if cf.finding.fingerprint in new_fps]})
     org = organization if organization not in ("", "my-org") else ""
-    sent = push(markdown(sub), notify_cfg, findings=new, org=org)
+    sent = push(markdown(sub), notify_cfg, findings=new, org=org, state=state)
     typer.echo(f"Sent {len(new)} new finding(s) to: {', '.join(sent) or 'no channel configured'}.",
                err=True)
+
+
+@app.command("setup-github")
+def setup_github(
+    path: str = typer.Argument(".", help="Your repository."),
+    ref: str = typer.Option("", "--ref", help="Vigil version to run (default: this one)."),
+):
+    """Write the GitHub workflow that checks every change. It never overwrites a file."""
+    from .github import WORKFLOW, workflow
+
+    root = Path(path).expanduser()
+    if not (root / ".git").exists():
+        typer.echo(f"❌ {root} is not the top folder of a git repository.", err=True)
+        raise typer.Exit(2)
+    target = root / WORKFLOW
+    if target.exists():
+        typer.echo(f"{target} already exists; leaving it alone.", err=True)
+        raise typer.Exit(1)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(workflow(ref))
+    typer.echo(f"✅ Wrote {target}. Commit and push it: every change is checked from then on.\n"
+               "To make a failed check block a merge, require \"code-check\" on your main branch:\n"
+               "GitHub > Settings > Branches (or Rules). A push straight to main is checked too, "
+               "but only after it lands:\nif your host deploys on push, set it to wait for "
+               "GitHub checks.")
 
 
 @app.command("rules")
@@ -243,23 +283,30 @@ def update_db(
     typer.echo("Scans read this file offline; run update-db again weekly.")
 
 
-def watch_code_check(c, state) -> None:
-    """`vigil watch`: code-check every configured path (offline), alert on new findings."""
+def watch_code_check(c, state) -> tuple[set[str], dict[str, str]]:
+    """`vigil watch`: code-check every configured path (offline), alert on new findings.
+    Returns the names of the paths checked and name -> error for the others."""
     from .engine import check
 
     cc = c.code_check
+    checked: set[str] = set()
+    problems: dict[str, str] = {}
     for p in cc.paths:
         root = Path(p).expanduser()
         if not root.is_dir():
             typer.echo(f"code-check: {p} is not a directory, skipped.", err=True)
+            problems[f"code-check {root.name}"] = "folder not found"
             continue
         opts = build_options(cc, db=default_db(c.state_dir))
         try:
             res = check(root, opts)
         except Exception as exc:
             typer.echo(f"code-check: {p} failed: {type(exc).__name__}: {exc}", err=True)
+            problems[f"code-check {root.name}"] = f"{type(exc).__name__}: {exc}"
             continue
         typer.echo(f"code-check {res.asset}: {len(res.findings)} finding(s) "
                    f"({', '.join(f'{k}:{v}' for k, v in res.counts.items() if v) or 'none'})",
                    err=True)
         _record_and_push(state, c.notify, c.organization, res, opts.min_confidence)
+        checked.add(f"code-check {root.name}")
+    return checked, problems

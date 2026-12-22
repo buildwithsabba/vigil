@@ -3,6 +3,10 @@
 # the SARIF file are the only network steps). Your code never leaves the runner except as
 # the SARIF results GitHub stores for your repository.
 #
+# On a pull request only what the change adds can fail the job: problems that were already
+# there are listed in the Security tab and do not block anyone. On a push everything counts,
+# except findings accepted in .vigil/code-check-baseline.json.
+#
 #   permissions: { contents: read, security-events: write }
 #   steps:
 #     - uses: actions/checkout@<sha>
@@ -43,23 +47,22 @@ runs:
         CC_PATH: ${{ inputs.path }}
         CC_FAIL_ON: ${{ inputs.fail-on }}
         CC_MIN_CONF: ${{ inputs.min-confidence }}
-      run: |
-        out="${RUNNER_TEMP}/vigil-code-check.sarif"
-        echo "sarif=${out}" >> "$GITHUB_OUTPUT"
-        set +e
-        vigil code-check "$CC_PATH" --format sarif --output "$out" \
-          --min-confidence "$CC_MIN_CONF" --fail-on "$CC_FAIL_ON"
-        echo "exit=$?" >> "$GITHUB_OUTPUT"
+        CC_BASE: ${{ github.event.pull_request.base.sha }}
+      run: bash "${GITHUB_ACTION_PATH}/run.sh"
     - name: Upload SARIF
-      if: ${{ inputs.upload == 'true' && always() }}
+      if: ${{ inputs.upload == 'true' && always() && steps.scan.outputs.sarif != '' }}
+      # Private repositories need a paid GitHub plan for the Security tab. The check itself,
+      # the annotations and the summary work without it.
+      continue-on-error: true
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
       with:
         sarif_file: ${{ steps.scan.outputs.sarif }}
         category: vigil-code-check
     - name: Apply fail-on
+      if: ${{ always() }}
       shell: bash
       env:
         CC_EXIT: ${{ steps.scan.outputs.exit }}
       run: |
         if [ "$CC_EXIT" = "1" ]; then echo "vigil code-check: findings at or above fail-on"; exit 1; fi
-        if [ "$CC_EXIT" != "0" ]; then echo "vigil code-check failed (exit $CC_EXIT)"; exit 2; fi
+        if [ "$CC_EXIT" != "0" ]; then echo "vigil code-check failed (exit ${CC_EXIT:-none})"; exit 2; fi

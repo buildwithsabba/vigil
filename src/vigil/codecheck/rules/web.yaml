@@ -99,6 +99,7 @@
               regex: '(?i)req\.cookies|cookies\(\)|getServerSession|set-cookie|express-session|cookie-parser|request\.cookies|req\.session'
     - name: edge-function-boilerplate
       urgency: 2
+      confidence: low        # the Supabase template: hidden unless --min-confidence low
       title: Supabase Edge Function allows every origin (FYI)
       message: >
         The function answers every origin with Access-Control-Allow-Origin: *. With bearer-token

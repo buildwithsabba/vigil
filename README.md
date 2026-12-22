@@ -564,7 +564,7 @@ flowchart TD
 
 ```bash
 uv venv && uv pip install -e '.[dev]'
-.venv/bin/pytest            # 457 tests, all offline (HTTP mocked with respx)
+.venv/bin/pytest            # 488 tests, all offline (HTTP mocked with respx)
 ```
 
 The test suite makes no network calls, so it is safe to run in CI. The project layout, the `Source`

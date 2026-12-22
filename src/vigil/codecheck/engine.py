@@ -188,7 +188,7 @@ def _where_ok(where: str, rel: str, project: Project) -> bool:
 
 
 def _pattern_matches(rule: Rule, fs: FileSet, project: Project, opts: Options,
-                     indexes: dict[str, anc.LineIndex]) -> list[Match]:
+                     indexes: dict[str, anc.LineIndex], refine=None) -> list[Match]:
     out: list[Match] = []
     helpers = {"auth_helpers": opts.auth_helpers, "webhook_verifiers": opts.webhook_verifiers}
     files = rule.files or DEFAULT_FILES
@@ -215,8 +215,17 @@ def _pattern_matches(rule: Rule, fs: FileSet, project: Project, opts: Options,
             spans = res.spans or [(0, 0)]
             for s, e in spans:
                 matched = f.text[s:e] if e > s else idx.line_text(idx.line(s))
+                urgency, confidence = v.urgency, v.confidence
+                if refine is not None:
+                    verdict = refine(project, rel, f.text, s, e)
+                    if verdict is None:
+                        continue
+                    urgency = min(urgency, verdict[0])
+                    confidence = min(confidence, verdict[1], key=CONF_RANK.__getitem__)
+                    if CONF_RANK[confidence] < CONF_RANK[opts.min_confidence]:
+                        continue
                 out.append(Match(rule.id, rel, idx.line(s), anc.normalise(scrub(matched)),
-                                 idx.enclosing(s), v.urgency, v.confidence, v.name,
+                                 idx.enclosing(s), urgency, confidence, v.name,
                                  v.title, "", v.message))
     return out
 
@@ -328,7 +337,7 @@ def check(root: str | Path, opts: Options | None = None,
           rules: list[Rule] | None = None) -> CheckResult:
     """Run code-check on a local directory. Reads files; never writes, never fetches."""
     from . import checks  # noqa: F401  (registers the python checks)
-    from .checks import PYTHON_CHECKS
+    from .checks import PYTHON_CHECKS, REFINERS
 
     t0 = time.monotonic()
     opts = opts or Options()
@@ -351,7 +360,8 @@ def check(root: str | Path, opts: Options | None = None,
             ms = [m for m in ms if CONF_RANK[m.confidence] >= CONF_RANK[opts.min_confidence]]
             matches.extend(ms)
         else:
-            matches.extend(_pattern_matches(r, fs, project, opts, indexes))
+            matches.extend(_pattern_matches(r, fs, project, opts, indexes,
+                                            REFINERS.get(r.id)))
     matches = _drop_superseded_sql(matches, fs)
     matches, n_ignored, bad_ignores = _apply_ignores(matches, project)
     if "VIG-001" in by_id and (not opts.rules or "VIG-001" in opts.rules):

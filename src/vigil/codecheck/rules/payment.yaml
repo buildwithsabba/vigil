@@ -28,6 +28,7 @@
       title: Stripe webhook without signature verification
       match:
         all:
+          - not: {path: '(?i)(?:^|/)[^/]*(?:retry|replay|reprocess)[^/]*(?:/|\.)'}
           - regex: '(?:(?:===?|!==?|\bcase)\s*(?P<m>[''"`](?:checkout\.session\.(?:completed|async_payment_succeeded)|payment_intent\.succeeded|invoice\.(?:paid|payment_succeeded)|customer\.subscription\.(?:created|updated))[''"`])|(?P<m2>[''"`](?:checkout\.session\.(?:completed|async_payment_succeeded)|payment_intent\.succeeded|invoice\.(?:paid|payment_succeeded)|customer\.subscription\.(?:created|updated))[''"`])\s*(?:===?|!==?))'
           - &handler
             inside-file:
@@ -41,7 +42,7 @@
                 - regex: 'timingSafeEqual|compare_digest|constantTimeEqual|safeCompare|crypto\.subtle\.verify|hmac\.compare'
                 - regex: '\bnew\s+Webhook\s*\(|\bwh\s*\.\s*verify\s*\(|Webhook\s*\([^)]*\)\s*\.\s*verify'
                 - regex: '\b(?:validateEvent|verify_signature|verify_webhook)\s*\(|\b(?:verify|validate|check|isValid)\w*(?:Signature|Webhook|Hmac|HMAC)\w*\s*\('
-                - regex: 'webhooks\s*\.\s*unmarshal\s*\('
+                - regex: 'webhooks\s*\.\s*unmarshal\s*\(|stripe\.events\.retrieve\s*\('
                 - config-helper: webhook_verifiers
     - name: lemonsqueezy
       confidence: high
@@ -80,7 +81,11 @@
         all:
           - path: '(?i)(?:^|/)[^/]*(?:webhook|hooks?(?:/|$)|ipn)[^/]*(?:/|\.(?:[tj]sx?|mjs|py)$)'
           - regex: '(?P<m>export\s+(?:async\s+)?function\s+POST|export\s+const\s+POST|Deno\.serve\s*\(|\bserve\s*\(|export\s+default|@(?:app|router)\.post)'
+          - not: {path: '(?i)(?:^|/)[^/]*(?:retry|replay|reprocess)[^/]*(?:/|\.)'}
           - inside-file: {regex: '(?i)\b(?:stripe|paypal|lemon\s?squeezy|paddle|payment|checkout|invoice|purchase|paid)\b'}
+          # Asking the provider about the payment id with your own key is as good as a signature.
+          - not-inside-file:
+              regex: '(?i)fetch\(\s*`https://[^`]*(?:payment|order|transaction|charge|verify)[^`]*\$\{'
           - *unverified
   examples:
     bad:

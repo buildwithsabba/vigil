@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.0] - 2026-12-22
 
+### Changed
+
+- **code-check is much quieter on real projects.** After a run on 30 public apps: the standard CORS
+  header of Supabase Edge Functions is hidden unless `--min-confidence low`; AUTH-001 recognises
+  handlers that check a credential header (testing only that it exists still counts as open);
+  XSS-001 looks at where the HTML comes from; SUPA rules skip tests, docs and SQL for other
+  databases, report a rewritten policy once and rank reads by how private the table is; PAY-001
+  accepts re-fetching the payment from the provider; AUTH-002 reports once per project.
+
 ### Added
 
 - **`vigil code-check`.** Offline check of your own repository for common security mistakes: payment

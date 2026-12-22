@@ -78,7 +78,7 @@ def test_staged_and_changed(tmp_path):
     r = cc(tmp_path, str(root), "--staged", "--format", "json")
     assert json.loads(r.output)["findings"] == []       # not staged yet
     git(root, "add", "components/New.tsx")
-    r = cc(tmp_path, str(root), "--staged", "--format", "json", "--fail-on", "4")
+    r = cc(tmp_path, str(root), "--staged", "--format", "json", "--fail-on", "3")
     data = json.loads(r.output)
     assert r.exit_code == 1 and data["full_scan"] is False and data["files_selected"] == 1
     r = cc(tmp_path, str(root), "--changed", "HEAD", "--format", "json")

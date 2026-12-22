@@ -234,4 +234,4 @@ The server echoes back whatever Origin asks (or allows every origin) while also 
 Variants:
 - `reflect-with-credentials`: confidence high, urgency 5
 - `star-with-session`: confidence high, urgency 3 (CORS allows every origin on a route that uses cookies)
-- `edge-function-boilerplate`: confidence high, urgency 2 (Supabase Edge Function allows every origin (FYI))
+- `edge-function-boilerplate`: confidence low, urgency 2 (Supabase Edge Function allows every origin (FYI))

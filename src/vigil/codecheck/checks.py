@@ -15,6 +15,12 @@ from .redact import find_secrets, jwt_role, redacted
 from .stack import JS_EXT
 
 PYTHON_CHECKS: dict[str, Callable] = {}
+# Second look at the hits of a pattern rule: (project, rel, text, start, end) ->
+# None to drop the hit, or (max urgency, max confidence).
+REFINERS: dict[str, Callable] = {}
+
+_TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|e2e|cypress|playwright|__mocks__|"
+                        r"\.storybook)/|\.(test|spec|stories)\.", re.I)
 
 
 def register(rule_id: str):
@@ -22,6 +28,19 @@ def register(rule_id: str):
         PYTHON_CHECKS[rule_id] = fn
         return fn
     return deco
+
+
+def refiner(rule_id: str):
+    def deco(fn):
+        REFINERS[rule_id] = fn
+        return fn
+    return deco
+
+
+def _in_comment(text: str, offset: int) -> bool:
+    start = text.rfind("\n", 0, offset) + 1
+    before = text[start:offset]
+    return bool(re.match(r"\s*(?://|\*|/\*|\{/\*|#)", before) or re.search(r"(?<!:)//", before))
 
 
 def _selected_files(ctx, pred=lambda rel: True):
@@ -144,6 +163,13 @@ _PAYMENT_EVENTS = re.compile(
     r"transaction\.completed)['\"`]")
 
 
+def _only_public_vars(text: str) -> bool:
+    """Every value in the file is one the build ships to browsers anyway."""
+    names = [m.group(1) for m in re.finditer(
+        r"^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*['\"]?[^\s'\"#]", text, re.M)]
+    return all(re.match(PUBLIC_PREFIX, n) and not _secret_name(n) for n in names)
+
+
 @register("SEC-003")
 def sec003(ctx):
     out = []
@@ -162,11 +188,13 @@ def sec003(ctx):
         tracked = rel in ctx.fs.tracked
         state = "tracked by git" if tracked else "not covered by .gitignore"
         urgency = 5 if (tracked and secrets) else 3
+        confidence = "low" if _is_env_file(rel) and not secrets and _only_public_vars(f.text) \
+            else "high"
         note = f"{rel} is {state}" + (
             f" and contains {len(secrets)} secret(s): " + ", ".join(
                 f"{h.provider} {redacted(h.value)}" for h in secrets[:5]) if secrets else "")
         out.append(ctx.match(rel, 0, f"{rel} {state}", urgency=urgency, note=note,
-                             symbol=""))
+                             confidence=confidence, symbol=""))
     return out
 
 
@@ -215,6 +243,9 @@ def supa002(ctx):
             continue
         if p.schema not in model.exposed and p.schema != "storage":
             continue
+        table = model.tables.get((p.schema, p.table))
+        if table is not None and table.dropped:
+            continue
         u, c = sqlm.classify_expr(p.using), sqlm.classify_expr(p.check)
         cmd = p.command
         if cmd == "all" and p.using is None:
@@ -231,12 +262,22 @@ def supa002(ctx):
             not sqlm.PUBLIC_CONTENT.search(p.table)
         if cmd == "select":
             note += "read every row"
-            if who == "anyone":
-                urgency, conf = (4 if sensitive else 3), "high"
-            else:
+            private = bool(sqlm.PRIVATE.search(p.table)) and not sqlm.PUBLIC_CONTENT.search(p.table)
+            if p.schema == "storage":
                 urgency, conf = 3, "medium"
+            elif sqlm.SOCIAL.search(p.table) and not private:
+                urgency, conf = 3, "low"
+            elif private and who == "anyone":
+                urgency, conf = 4, "high"
+            elif private or (sensitive and not sqlm.STATED_PUBLIC.search(p.name)):
+                urgency, conf = (4 if who == "anyone" else 3), "medium"
+            elif sensitive:
+                urgency, conf = 3, "medium"     # stated as public: worth one look
+            else:
+                urgency, conf = 3, "low"        # a catalogue, a list of posts: public by design
         elif cmd == "insert":
-            urgency, conf = 3, "high"
+            urgency = 3
+            conf = "low" if sqlm.OPEN_INBOX.search(p.table) else "medium"
             note += "insert rows (fine for a contact form or waitlist, if intended)"
         else:
             urgency, conf = (5, "high") if "true" in kinds else (4, "medium")
@@ -252,20 +293,34 @@ _SERVICE_ROLE_REF = re.compile(
 _PUBLIC_SR_ENV = re.compile(PUBLIC_PREFIX + r"[A-Z0-9_]*SERVICE_?ROLE[A-Z0-9_]*")
 
 
+_SERVER_ONLY_ENV = re.compile(
+    r"process\.env(?:\.|\[['\"])(?!" + PUBLIC_PREFIX + r")\w*SERVICE_?ROLE", re.I)
+
+
 @register("SUPA-003")
 def supa003(ctx):
     out = []
     for f in _selected_files(ctx):
         rel, text = f.rel, f.text
+        if _TEST_PATH.search(rel):
+            continue
         if "ervice" not in text and "ERVICE" not in text and "eyJ" not in text:
             continue
         seen_lines = set()
         if ctx.project.is_client(rel):
             for m in _SERVICE_ROLE_REF.finditer(text):
                 ln = ctx.index(rel).line(m.start())
-                if ln in seen_lines:
+                if ln in seen_lines or _in_comment(text, m.start()):
                     continue
                 seen_lines.add(ln)
+                if _SERVER_ONLY_ENV.search(ctx.index(rel).line_text(ln)):
+                    # Bundlers replace a variable without a public prefix with undefined.
+                    out.append(ctx.match(rel, m.start(), m.group(0), urgency=3,
+                                         confidence="medium", variant="server-module",
+                                         note="module imported by browser code reads the "
+                                              "service_role key; the key itself is not bundled, "
+                                              "but keep this module server-only"))
+                    continue
                 out.append(ctx.match(rel, m.start(), m.group(0),
                                      note="service_role key referenced in browser code"))
             for h in find_secrets(text):
@@ -317,7 +372,8 @@ _AUTH = re.compile(
     r"crypto\.subtle\.(?:sign|verify)\s*\(\s*['\"]HMAC|createHmac\s*\(|hmac\.new\s*\(|"
     r"(?:===|!==|\.includes\(|\.startsWith\(|\.endsWith\()[^\n]{0,60}(?:Deno\.env\.get|process\.env|"
     r"os\.environ)[^\n]{0,40}(?:SERVICE_ROLE|SECRET|TOKEN|KEY)|"
-    r"\.eq\(\s*['\"]\w*(?:token|secret)['\"]\s*,",
+    r"\.eq\(\s*['\"]\w*(?:token|secret)(?:_hash)?['\"]\s*,|"
+    r"\.eq\(\s*['\"]\w+['\"]\s*,\s*\w*token\w*\s*\)",
     re.I)
 _FORWARDED_JWT = re.compile(r"headers\s*:\s*\{\s*['\"]?Authorization['\"]?\s*:", re.I)
 _DENY = re.compile(r"status\s*:\s*40[13]\b|,\s*40[13]\s*\)|status_code\s*=\s*40[13]|"
@@ -345,6 +401,37 @@ _MIDDLEWARE_AUTH = re.compile(
     r"updateSession|jwtVerify|verifyToken|cookies\.get\(\s*['\"][\w-]*(?:token|session|auth)", re.I)
 
 
+_AUTH_HEADER = (r"(?:headers\s*\.\s*get\(\s*['\"](?:authorization|x-[\w-]*(?:secret|key|token))['\"]\s*\)"
+                r"|headers\s*(?:\.\s*authorization\b|\[\s*['\"](?:authorization|x-[\w-]*(?:secret|key|token))"
+                r"['\"]\s*\]))")
+_HEADER_VAR = re.compile(r"\b(?:const|let|var)\s+(\w+)\s*(?::[^=\n]+)?=[^;\n]*" + _AUTH_HEADER, re.I)
+_HEADER_CALL = re.compile(r"(?:if\s*\(\s*!?|=\s*(?:await\s+)?)(?:await\s+)?(?!createClient|String|Boolean)"
+                          r"[A-Za-z_]\w*\(\s*(?:\w+\.)?" + _AUTH_HEADER, re.I)
+
+
+def _header_guard(text: str) -> bool:
+    """The handler reads a credential header, checks its value and can answer 401/403.
+
+    Only testing that the header exists does not count: anyone can send one.
+    """
+    if not _DENY.search(text) and not re.search(r"\b40[13]\b", text):
+        return False
+    if _HEADER_CALL.search(text):
+        return True
+    names = {m.group(1) for m in _HEADER_VAR.finditer(text)}
+    for n in list(names):
+        names |= {m.group(1) for m in re.finditer(
+            r"\b(?:const|let|var)\s+(\w+)\s*=[^;\n]*\b" + n + r"\b", text)}
+    for n in names:
+        if re.search(rf"\b{n}\s*[!=]==?\s*(?!null|undefined|['\"]{{2}})[\w`'\"]|"
+                     rf"(?<!typeof )[\w)\]`'\"]\s*[!=]==?\s*{n}\b", text):
+            return True
+        if re.search(rf"\b(?!createClient|String|Boolean|log|error|warn|info|if|while)"
+                     rf"[A-Za-z_]\w*\(\s*{n}\b\s*[,)]", text):
+            return True
+    return False
+
+
 def _file_auth(ctx, rel: str) -> bool:
     texts = [ctx.project.files[rel].text]
     seen, frontier = {rel}, [rel]
@@ -363,6 +450,8 @@ def _file_auth(ctx, rel: str) -> bool:
         return True
     # The caller's JWT is forwarded to a client (RLS / an RPC decides) and the handler denies.
     own = texts[0]
+    if _header_guard(own):
+        return True
     return bool(_FORWARDED_JWT.search(own) and _DENY.search(own))
 
 
@@ -396,6 +485,17 @@ def _route_url(rel: str) -> str:
     return p or "/"
 
 
+# A job that replays stored events takes no event from the caller: it needs auth, not a signature.
+_REPLAY_PATH = re.compile(r"(^|/)[^/]*(?:retry|replay|reprocess)[^/]*(/|\.)", re.I)
+_WEBHOOK_PATH = re.compile(r"(^|/)[^/]*webhook[^/]*(/|\.)", re.I)
+_PAYMENT_WORDS = re.compile(r"\b(?:stripe|paypal|lemon\s?squeezy|paddle|payment|checkout|invoice|"
+                            r"purchase|paid)\b", re.I)
+_PUBLIC_PATH = re.compile(r"(^|/)[^/]*(?:guest|sign-?up|register|pixel|track|unsubscribe|deauth|"
+                          r"oauth|callback)[^/]*(/|\.)", re.I)
+_OAUTH_EXCHANGE = re.compile(r"grant_type['\"]?\s*[:=,]\s*['\"]?authorization_code", re.I)
+_DB_USE = re.compile(r"\.\s*(?:from|rpc|table|collection|doc)\s*\(|\bauth\s*\.\s*admin\b|\.query\s*\(")
+
+
 @register("AUTH-001")
 def auth001(ctx):
     out = []
@@ -404,7 +504,8 @@ def auth001(ctx):
         rel, text = f.rel, f.text
         if not ctx.project.is_server(rel) and not rel.endswith(".py"):
             continue
-        if _PAYMENT_EVENTS.search(text):
+        if not _REPLAY_PATH.search(rel) and (_PAYMENT_EVENTS.search(text) or (
+                _WEBHOOK_PATH.search(rel) and _PAYMENT_WORDS.search(text))):
             continue    # a payment webhook: PAY-001 checks its signature verification
         if re.search(r"(^|/)(tests?|__tests__|spec|e2e|scripts?|seed|migrations)/|\.(test|spec)\.",
                      rel):
@@ -437,17 +538,22 @@ def auth001(ctx):
             url = _route_url(rel)
             if any(rx.match(url) for rx in mw):
                 continue
-        public = bool(_PUBLIC_BY_DESIGN.search(text))
+        public = bool(_PUBLIC_BY_DESIGN.search(text) or _PUBLIC_PATH.search(rel) or
+                      _OAUTH_EXCHANGE.search(text))
         urgency = 5 if admin else 4
+        # An admin client that this file never uses on data is a much weaker signal.
+        confidence = None if (writes or _DB_USE.search(text)) else "low"
         what = "uses the admin/service-role client" if admin else "writes to the database"
         if public:
             urgency = 3
-            what += "; it has a captcha or rate limit, so it may be public by design"
+            what += ("; it looks public by design (sign-up, tracking, OAuth callback, "
+                     "captcha or rate limit): check that this is intended")
         if re.search(r"(^|/)supabase/functions/", rel):
             what += (". verify_jwt alone is not enough: the public anon key is a valid JWT, "
                      "so check the user inside the function")
         for off, name in handlers:
             out.append(ctx.match(rel, off, f"handler {name}", urgency=urgency,
+                                 confidence=confidence,
                                  note=f"{name} {what}"))
         for m in express:
             args = m.group("args")
@@ -478,13 +584,18 @@ _SERVER_ROLE_CODE = re.compile(
     r"user_roles|has_role|app_metadata", re.I)
 
 
+_ROLE_RPC = re.compile(r"\.rpc\(\s*['\"](?:is_admin|is_staff|has_role|check_admin\w*)['\"]")
+
+
 @register("AUTH-002")
 def auth002(ctx):
     out = []
     server_enforced = any(
         (f.rel.endswith(".sql") and _SERVER_ROLE_SQL.search(f.text)) or
-        (ctx.project.is_server(f.rel) and _SERVER_ROLE_CODE.search(f.text))
-        for f in ctx.fs.files)
+        (ctx.project.is_server(f.rel) and _SERVER_ROLE_CODE.search(f.text)) or
+        _ROLE_RPC.search(f.text)
+        for f in ctx.fs.files if f.rel.endswith(JS_EXT + (".sql", ".py")))
+    weak: list[tuple[int, str, re.Match]] = []
     for f in _selected_files(ctx, lambda r: ctx.project.is_client(r)):
         rel, text = f.rel, f.text
         for m in _STORAGE_ROLE.finditer(text):
@@ -494,10 +605,13 @@ def auth002(ctx):
             continue
         hits = list(_CLIENT_ROLE.finditer(text))
         if hits:
-            m = hits[0]
-            out.append(ctx.match(rel, m.start(), m.group(0), urgency=4, confidence="medium",
-                                 note=f"admin check in browser code ({len(hits)} place(s)); "
-                                      "no server-side role check found in the repo"))
+            weak.append((len(hits), rel, hits[0]))
+    if weak:        # one fact about the project: report it once, where it shows most
+        n, rel, m = max(weak, key=lambda w: (w[0], w[1]))
+        more = f" and {len(weak) - 1} more file(s)" if len(weak) > 1 else ""
+        out.append(ctx.match(rel, m.start(), m.group(0), urgency=4, confidence="medium",
+                             note=f"admin check in browser code ({n} place(s) here{more}); "
+                                  "no server-side role check found in the repo"))
     return out
 
 
@@ -578,3 +692,77 @@ def dep001(ctx):
 @register("VIG-001")
 def vig001(ctx):
     return []        # produced by the engine while applying inline ignores
+
+
+# --- second look at pattern hits -----------------------------------------------------
+_FREE_AMOUNT = re.compile(r"top[-_ ]?up|wallet|donat|\btips?\b|add[-_ ]?(?:funds|credits)|"
+                          r"pay[-_ ]what[-_ ]you", re.I)
+
+
+@refiner("PAY-006")
+def refine_pay006(project, rel, text, start, end):
+    """A top-up or a donation is an amount the payer is meant to choose."""
+    return (3, "low") if _FREE_AMOUNT.search(text) else (5, "high")
+
+
+_ESCAPES = re.compile(r"DOMPurify|sanitiz|purify|escape_?html|html_?escape|&lt;|\\u003c", re.I)
+_SAFE_INTERPOLATION = re.compile(
+    r"^\s*(?:process\.env\.\w+|import\.meta\.env\.\w+|[A-Z][A-Z0-9_]*|JSON\.stringify\([^)]*\))"
+    r"\s*(?:(?:\|\||\?\?)\s*['\"][^'\"]*['\"]\s*)?$")
+
+
+def _assigned(text: str, name: str) -> str | None:
+    """The right-hand side of `const name = ...` when it is a literal or JSON.stringify."""
+    m = re.search(rf"\b(?:const|let|var)\s+{re.escape(name)}\s*(?::[^=\n]+)?=\s*"
+                  r"(`(?:[^`\\]|\\.)*`|'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"|JSON\.stringify\()", text)
+    return m.group(1) if m else None
+
+
+def _constant(text: str, literal: str) -> bool:
+    """A string literal whose interpolations, if any, are build constants or JSON."""
+    if not literal.startswith("`"):
+        return True
+    for expr in re.findall(r"\$\{([^}]*)\}", literal):
+        if _SAFE_INTERPOLATION.match(expr):
+            continue
+        name = expr.strip()
+        value = _assigned(text, name) if re.fullmatch(r"\w+", name) else None
+        if value is None or (value.startswith("`") and "${" in value):
+            return False
+    return True
+
+
+def _definition(project, rel: str, text: str, fn: str) -> str | None:
+    """Text of the file that defines `fn`: this one or one it imports."""
+    rx = re.compile(rf"\bfunction\s+{re.escape(fn)}\b|\b(?:const|let|var)\s+{re.escape(fn)}\s*[:=]")
+    if rx.search(text):
+        return text
+    for dep in project.imports_of(rel):
+        if rx.search(project.files[dep].text):
+            return project.files[dep].text
+    return None
+
+
+@refiner("XSS-001")
+def refine_xss001(project, rel, text, start, end):
+    expr = text[start:end].strip()
+    if expr.startswith("`"):                     # inline script or style, maybe multi-line
+        close = re.compile(r"`(?:[^`\\]|\\.)*`").match(text, text.index("`", start))
+        return None if close and _constant(text, close.group(0)) else (4, "high")
+    if re.match(r"(?:\w+\.)?\$?t\(\s*(['\"])[^'\"]*\1\s*\)", expr):
+        return None                              # a translation string without variables
+    ident = re.match(r"(\w+)\s*(?:\}|$)", expr)
+    if ident:
+        value = _assigned(text, ident.group(1))
+        if value and not value.startswith("JSON") and _constant(text, value):
+            return None
+    call = re.match(r"(\w+)\s*\(", expr)
+    if call:
+        if re.search(r"json|seriali[sz]e", call.group(1), re.I):
+            return None                          # JSON-LD through a serialiser
+        body = _definition(project, rel, text, call.group(1))
+        if body is not None:
+            return None if _ESCAPES.search(body) else (4, "high")
+    if re.search(r"\b\w*(?:comment|review|message|reply|bio|testimonial)\w*", expr, re.I):
+        return (4, "high")                       # named like something a user wrote
+    return (3, "medium")                         # where the HTML comes from is not visible

@@ -45,6 +45,19 @@ SENSITIVE = re.compile(
     r"subscription|billing|transaction|enrol|message|chat|conversation|note|document|file|"
     r"upload|credential|secret|token|key|session|email|lead|contact|application|booking|"
     r"address|phone|log|audit|private|personal|health|salary|wallet|credit|ticket)", re.I)
+# Tables that are rarely meant to be world-readable, whatever the policy is called.
+PRIVATE = re.compile(
+    r"(admin|order|payment|invoice|purchase|billing|transaction|message|chat|conversation|"
+    r"credential|secret|token|api_?key|session|lead|contact|booking|address|phone|"
+    r"invite|_codes?$|deletion|health|salary|wallet|payout|withdraw|email)", re.I)
+# Social and engagement data that apps show to everyone.
+SOCIAL = re.compile(r"(^|_)(likes?|follow\w*|votes?|reactions?|leaderboards?|comments?|members?)$",
+                    re.I)
+# Tables that visitors are normally expected to write to.
+OPEN_INBOX = re.compile(
+    r"(contact|waitlist|wait_list|newsletter|subscriber|feedback|survey|response|lead|"
+    r"analytics|event|telemetry|instrumentation|_logs?$|page_?view|abandoned)", re.I)
+STATED_PUBLIC = re.compile(r"\b(public|anyone|everyone|everybody|all users|viewable)\b", re.I)
 LOOKUP_TABLES = re.compile(
     r"^(countries|currencies|languages|locales|timezones|country_codes|units|"
     r"categories|tags|badges|achievements|levels)$")
@@ -208,6 +221,8 @@ def build(files: dict[str, str], config_toml: str = "") -> SqlModel:
             model.exposed = {s.strip().strip("'\"") for s in m.group("list").split(",")
                              if s.strip()}
     pending: dict[tuple[str, str], bool] = {}
+    enabled_somewhere: set[tuple[str, str]] = set()
+    files = {p: t for p, t in files.items() if not _not_a_schema(p, t)}
     for path in order(list(files)):
         text = strip_comments(files[path])
         events: list[tuple[int, str, re.Match]] = []
@@ -232,6 +247,8 @@ def build(files: dict[str, str], config_toml: str = "") -> SqlModel:
                 key = norm_name(m.group("name"))
                 t = model.tables.get(key)
                 on = m.group("mode").lower() == "enable"
+                if on:
+                    enabled_somewhere.add(key)
                 if t and not t.dropped:
                     t.rls = on
                 else:
@@ -253,6 +270,9 @@ def build(files: dict[str, str], config_toml: str = "") -> SqlModel:
             elif kind == "policy":
                 sch, tab = norm_name(m.group("table"))
                 rest = parse_policy_rest(m.group("rest"))
+                for p in model.policies:    # the same policy written again: the last one counts
+                    if (p.name, p.table, p.schema) == (m.group("pname").strip('"'), tab, sch):
+                        p.dropped = True
                 model.policies.append(Policy(
                     name=m.group("pname").strip('"'), schema=sch, table=tab, path=path,
                     offset=off, command=rest["command"], roles=rest["roles"],
@@ -263,7 +283,21 @@ def build(files: dict[str, str], config_toml: str = "") -> SqlModel:
                 for p in model.policies:
                     if p.name == name and p.table == tab and p.schema == sch:
                         p.dropped = True
+    # Loose .sql files (no migrations directory) have no known run order, so RLS enabled in any
+    # of them counts for a table created in another.
+    for key, t in model.tables.items():
+        if not t.rls and key in enabled_somewhere and "migrations/" not in t.path:
+            t.rls = True
     return model
+
+
+_NOT_SCHEMA_PATH = re.compile(r"(^|/)(tests?|__tests__|e2e|docs?|examples?)/", re.I)
+_OTHER_DIALECT = re.compile(r"\bauto_increment\b|\bengine\s*=\s*innodb\b", re.I)
+
+
+def _not_a_schema(path: str, text: str) -> bool:
+    """Test and documentation SQL, or SQL for another database: never the live schema."""
+    return bool(_NOT_SCHEMA_PATH.search(path) or _OTHER_DIALECT.search(text))
 
 
 _TRUE = re.compile(r"^\(*\s*true\s*\)*$", re.I)

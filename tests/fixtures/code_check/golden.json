@@ -93,8 +93,8 @@
     {
       "rule": "SUPA-003",
       "path": "lib/supabase-admin.ts",
-      "urgency": 5,
-      "confidence": "high"
+      "urgency": 3,
+      "confidence": "medium"
     },
     {
       "rule": "XSS-001",

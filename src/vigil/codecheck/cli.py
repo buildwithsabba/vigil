@@ -77,7 +77,7 @@ def scan(
     from . import baseline as bl
     from .engine import check
     from .github import annotations
-    from .output import markdown, to_json, to_sarif
+    from .output import NOTHING, markdown, to_json, to_sarif
 
     if fmt not in FORMATS:
         typer.echo(f"--format must be one of {', '.join(FORMATS)}", err=True)
@@ -106,6 +106,10 @@ def scan(
         typer.echo(f"❌ code-check failed: {type(exc).__name__}: {exc}", err=True)
         raise typer.Exit(2)
 
+    if res.nothing_checked:        # never a clean result: no report, baseline or auto-resolve
+        typer.echo(f"❌ Nothing was checked in {res.root}. {NOTHING}", err=True)
+        raise typer.Exit(2)
+
     bpath = bl.path_for(res.root, baseline or None)
     if update_baseline:
         bl.write(bpath, {cf.finding.fingerprint for cf in res.findings})
@@ -131,7 +135,7 @@ def scan(
     text = {"md": markdown, "json": to_json, "sarif": to_sarif,
             "github": annotations}[fmt](res)
     if output:
-        Path(output).write_text(text)
+        Path(output).write_text(text, encoding="utf-8")
         typer.echo(f"Wrote {output}", err=True)
     else:
         typer.echo(text, nl=False)
@@ -191,7 +195,7 @@ def setup_github(
         typer.echo(f"{target} already exists; leaving it alone.", err=True)
         raise typer.Exit(1)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(workflow(ref))
+    target.write_text(workflow(ref), encoding="utf-8")
     typer.echo(f"✅ Wrote {target}. Commit and push it: every change is checked from then on.\n"
                "To make a failed check block a merge, require \"code-check\" on your main branch:\n"
                "GitHub > Settings > Branches (or Rules). A push straight to main is checked too, "
@@ -303,6 +307,10 @@ def watch_code_check(c, state) -> tuple[set[str], dict[str, str]]:
         except Exception as exc:
             typer.echo(f"code-check: {p} failed: {type(exc).__name__}: {exc}", err=True)
             problems[f"code-check {root.name}"] = f"{type(exc).__name__}: {exc}"
+            continue
+        if res.nothing_checked:
+            typer.echo(f"code-check: no code found in {p}, nothing was checked.", err=True)
+            problems[f"code-check {root.name}"] = "no code found in the folder"
             continue
         typer.echo(f"code-check {res.asset}: {len(res.findings)} finding(s) "
                    f"({', '.join(f'{k}:{v}' for k, v in res.counts.items() if v) or 'none'})",

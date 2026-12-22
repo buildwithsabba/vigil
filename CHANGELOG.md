@@ -7,10 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-22
+## [0.3.0] - 2026-12-23
 
 ### Fixed
 
+- **A folder without code is no longer reported as clean.** `vigil code-check` on an empty or wrong
+  folder said "No findings ✅". It now says nothing was checked and exits with 2, writes no report
+  and leaves the baseline alone. `vigil watch` reports it as a failing check; before, it marked every
+  open finding of that project as resolved.
+- A clean result says how many files were read, without a green tick.
+- `vigil watch` and the other commands that need `vigil.yaml` say so when it is missing, instead of
+  ending in a traceback. Reports and configuration are always read and written as UTF-8.
 - **An alert is no longer lost when it cannot be sent.** A finding was marked as seen before its
   message left, so with no network it was never reported. Unsent alerts now go out with the next run.
 - The Docker image installs `vigil-security` (the build looked for the old package name), and Compose

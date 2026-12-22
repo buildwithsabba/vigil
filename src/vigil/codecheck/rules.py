@@ -248,7 +248,7 @@ def _load_dir(path: str) -> tuple[Rule, ...]:
     rules: list[Rule] = []
     seen: set[str] = set()
     for f in sorted(Path(path).glob("*.yaml")):
-        data = yaml.safe_load(f.read_text()) or []
+        data = yaml.safe_load(f.read_text(encoding="utf-8")) or []
         if not isinstance(data, list):
             raise RuleError(f"{f.name}: expected a list of rules")
         for raw in data:

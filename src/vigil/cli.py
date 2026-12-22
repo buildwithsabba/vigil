@@ -96,6 +96,10 @@ heartbeat:
 
 
 def _load(path: str):
+    if not Path(path).is_file():
+        typer.echo(f"❌ {path} not found. Run `vigil init` first, or pass the file with -c.\n"
+                   "To check your own code you do not need it: `vigil code-check .`", err=True)
+        raise typer.Exit(2)
     c = cfgmod.load(path)
     return c, State(c.state_dir)
 
@@ -107,7 +111,7 @@ def init(path: str = ConfigOpt):
     if p.exists():
         typer.echo(f"{p} already exists; leaving it alone.")
         raise typer.Exit(1)
-    p.write_text(EXAMPLE)
+    p.write_text(EXAMPLE, encoding="utf-8")
     typer.echo(f"Wrote {p}. Put your domains in it, then run `vigil scope show`.")
 
 

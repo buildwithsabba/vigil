@@ -9,7 +9,7 @@
 
 [![License](https://img.shields.io/badge/license-AGPL--3.0-4a4f57?style=flat-square&labelColor=121417)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-4a4f57?style=flat-square&labelColor=121417)](pyproject.toml)
-![Status](https://img.shields.io/badge/status-v0.2%20early-ffb020?style=flat-square&labelColor=121417)
+![Status](https://img.shields.io/badge/status-v0.3%20early-ffb020?style=flat-square&labelColor=121417)
 [![PyPI](https://img.shields.io/pypi/v/vigil-security?style=flat-square&labelColor=121417&color=4a4f57)](https://pypi.org/project/vigil-security/)
 [![CI](https://github.com/buildwithsabba/vigil/actions/workflows/ci.yml/badge.svg)](https://github.com/buildwithsabba/vigil/actions/workflows/ci.yml)
 ![Scope](https://img.shields.io/badge/scope-defensive%20only-ffb020?style=flat-square&labelColor=121417)
@@ -34,12 +34,26 @@ show up in a new data breach. It runs on a laptop, a small server or in Docker, 
 local SQLite file, and sends a Markdown report (and optionally a Telegram message) when there is
 something new.
 
-> **Status: v0.1, passive by default.** Out of the box Vigil only reads public data sources: it does
+> **Status: v0.3, early, passive by default.** Out of the box Vigil only reads public data sources: it does
 > not scan, probe or send traffic to anything. Phase 3 adds an opt-in active mode (`vigil scan
 > --active`) that probes *only hosts you have proven you own*; Phase 4 adds an opt-in deception sensor
 > (`vigil sensor`) you deploy on a host of your own. Both stay off unless you turn them on. It is
 > early software: expect rough edges and false positives, and treat its output as a prompt to look, not
 > as a verdict.
+
+## Check your own code in a minute
+
+You need Python 3.11 or newer. No account, key or configuration, and your code stays on your computer.
+
+```bash
+pip install vigil-security
+cd your-app
+vigil code-check .
+```
+
+It is a first filter, not an audit. It finds the obvious mistakes (a table anyone can read, a key in
+browser code, a payment webhook that checks nothing) and misses most holes that depend on how your app
+works: on two apps built for testing it found 7 of 26 planted holes, 5 of the 6 easy ones. [More](#code-check-your-own-code)
 
 ## Contents
 

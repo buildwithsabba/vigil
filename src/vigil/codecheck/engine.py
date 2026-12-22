@@ -16,6 +16,7 @@ from ..models import Finding, Severity
 from . import anchors as anc
 from .redact import scrub
 from .rules import CAP, CONF_RANK, FileView, Rule, evaluate, glob_match, load_rules
+from .lockfiles import is_lockfile
 from .stack import CODE_EXT, Project, detect
 from .walker import FileSet, collect
 
@@ -23,6 +24,14 @@ SOURCE = "code-check"
 URGENCY_SEVERITY = {5: Severity.CRITICAL, 4: Severity.HIGH, 3: Severity.MEDIUM, 2: Severity.LOW}
 DISCLAIMER = "code-check is a set of heuristics. No findings does not mean no vulnerabilities."
 DEFAULT_FILES = [f"**/*{e}" for e in CODE_EXT]
+_CHECKABLE = CODE_EXT + (".html", ".sql", ".json", ".toml", ".yml", ".yaml", ".pem", ".key",
+                         ".rules")
+
+
+def is_code(rel: str) -> bool:
+    """Source, SQL, configuration, .env or a lockfile: something at least one rule can read."""
+    name = rel.rsplit("/", 1)[-1]
+    return name.endswith(_CHECKABLE) or name.startswith(".env") or is_lockfile(rel)
 
 IGNORE_RE = re.compile(
     r"vigil-ignore\s+(?P<ids>[A-Z]+-\d{3}(?:\s*,\s*[A-Z]+-\d{3})*)"
@@ -106,6 +115,12 @@ class CheckResult:
     seconds: float = 0.0
     full: bool = True              # False for --staged / --changed (no auto-resolve)
     osv_used: bool = False
+    code_files: int = 0            # files the rules can say something about (not docs, images…)
+
+    @property
+    def nothing_checked(self) -> bool:
+        """A full check that met no code: a wrong or unmounted folder, not a clean one."""
+        return self.full and not self.code_files and not self.findings
 
     @property
     def counts(self) -> dict[int, int]:
@@ -373,7 +388,8 @@ def check(root: str | Path, opts: Options | None = None,
                       rules_run=[r.id for r in run_rules], findings=findings, notes=notes,
                       skipped=fs.skipped, ignored=n_ignored,
                       full=not (opts.staged or opts.changed),
-                      osv_used=any(n.startswith("OSV") for n in notes))
+                      osv_used=any(n.startswith("OSV") for n in notes),
+                      code_files=sum(1 for f in fs.files if is_code(f.rel)))
     if not fs.in_git:
         res.notes.append("Not a git work tree: SEC-003 (tracked .env files) could not be checked.")
     res.seconds = time.monotonic() - t0

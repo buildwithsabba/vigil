@@ -20,6 +20,10 @@ CATEGORY_ORDER = ["payment", "secrets", "supabase", "auth", "xss", "cors", "depe
                   "meta"]
 
 
+NOTHING = ("There is no code in this folder that code-check can read. "
+           "Is it the right folder?")
+
+
 def _detail_parts(cf: CodeFinding) -> dict:
     lines = sorted({m.line for m in cf.matches})
     notes = []
@@ -39,7 +43,14 @@ def markdown(res: CheckResult) -> str:
     c = res.counts
     out.append("")
     if not res.findings:
-        out.append("No findings at the selected confidence. ✅")
+        if res.nothing_checked:
+            out.append(f"**Nothing was checked.** {NOTHING}")
+        elif not res.files_selected:
+            out.append("No changed files to check.")
+        else:
+            out.append(f"No findings at the selected confidence in {res.files_selected} file(s).")
+            if not res.stacks:
+                out.append("No framework that code-check knows was recognised, so few rules applied.")
     else:
         out.append(f"**{len(res.findings)} finding(s)**: " + " · ".join(
             f"{LEVELS[n][0]} {c[n]}" for n in (5, 4, 3, 2) if c[n]))

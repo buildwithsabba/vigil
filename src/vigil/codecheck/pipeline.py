@@ -30,7 +30,7 @@ def record(state: State, res: CheckResult, min_confidence: str = "medium"):
             reopened.append(f)
     new = state.record(findings)
     resolved: list[str] = []
-    if res.full:
+    if res.full and not res.nothing_checked:
         ran = set(res.rules_run)
 
         def covered(row) -> bool:

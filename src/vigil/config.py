@@ -217,7 +217,7 @@ def load_code_check(path: str | Path) -> CodeCheckSettings:
     state_dir = Path(os.environ.get("VIGIL_STATE_DIR", ".vigil"))
     if not p.exists():
         return CodeCheckSettings(CodeCheckConfig(), NotifyConfig(), state_dir)
-    raw = yaml.safe_load(p.read_text()) or {}
+    raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
     dotenv = read_dotenv(p.parent / ".env")
 
     def env(value: str) -> str:
@@ -249,7 +249,7 @@ def code_check_config(raw: dict | None) -> CodeCheckConfig:
 
 
 def load(path: str | Path) -> Config:
-    raw = yaml.safe_load(Path(path).read_text()) or {}
+    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
     # `vigil telegram-setup` (and people) keep secrets in a .env next to the config.
     dotenv = read_dotenv(Path(path).parent / ".env")
 

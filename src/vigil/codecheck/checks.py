@@ -167,7 +167,8 @@ def _only_public_vars(text: str) -> bool:
     """Every value in the file is one the build ships to browsers anyway."""
     names = [m.group(1) for m in re.finditer(
         r"^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*['\"]?[^\s'\"#]", text, re.M)]
-    return all(re.match(PUBLIC_PREFIX, n) and not _secret_name(n) for n in names)
+    return all((re.match(PUBLIC_PREFIX, n) and not _secret_name(n)) or
+               re.fullmatch(r"SUPABASE_(?:URL|PROJECT_ID|ANON_KEY|PUBLISHABLE_KEY)", n) for n in names)
 
 
 @register("SEC-003")
@@ -365,6 +366,7 @@ _AUTH = re.compile(
     r"@login_required|@jwt_required|login_required\(|Depends\(\s*\w*(?:auth|user|token)\w*|"
     r"currentUser\b|clerkClient|validateRequest\s*\(|lucia|"
     r"constructEvent|construct_event|timingSafeEqual|compare_digest|constantTimeEqual|"
+    r"verifyWebhookRequest\s*\(|createEmailWebhookHandler\s*\(|"      # Lovable: signed webhooks
     r"safeCompare|crypto\.subtle\.verify|verify-webhook-signature|"
     r"CRON_SECRET|INTERNAL_\w*SECRET|ADMIN_\w*(?:SECRET|TOKEN|KEY)\b|API_SECRET|"
     r"['\"]service_role['\"]\s*[!=]==?|[!=]==?\s*['\"]service_role['\"]|callerIsServiceRole|"
@@ -493,7 +495,9 @@ _PAYMENT_WORDS = re.compile(r"\b(?:stripe|paypal|lemon\s?squeezy|paddle|payment|
 _PUBLIC_PATH = re.compile(r"(^|/)[^/]*(?:guest|sign-?up|register|pixel|track|unsubscribe|deauth|"
                           r"oauth|callback)[^/]*(/|\.)", re.I)
 _OAUTH_EXCHANGE = re.compile(r"grant_type['\"]?\s*[:=,]\s*['\"]?authorization_code", re.I)
-_DB_USE = re.compile(r"\.\s*(?:from|rpc|table|collection|doc)\s*\(|\bauth\s*\.\s*admin\b|\.query\s*\(")
+# used here, or handed to a helper that uses it
+_DB_USE = re.compile(r"\w(?<!createClient)\(\s*(?:supabase|admin|db|client|service)\w*\s*,|"
+                     r"\.\s*(?:from|rpc|table|collection|doc)\s*\(|\bauth\s*\.\s*admin\b|\.query\s*\(")
 
 
 @register("AUTH-001")
@@ -703,6 +707,16 @@ _FREE_AMOUNT = re.compile(r"top[-_ ]?up|wallet|donat|\btips?\b|add[-_ ]?(?:funds
 def refine_pay006(project, rel, text, start, end):
     """A top-up or a donation is an amount the payer is meant to choose."""
     return (3, "low") if _FREE_AMOUNT.search(text) else (5, "high")
+
+
+@refiner("AUTH-005")
+def refine_auth005(project, rel, text, start, end):
+    """Supabase checks the signature before the function runs when verify_jwt is on in config.toml."""
+    m = re.match(r"(.*?supabase/)functions/([\w-]+)/", rel)
+    cfg = project.files.get(m.group(1) + "config.toml") if m else None
+    if cfg and re.search(r"\[functions\." + re.escape(m.group(2)) + r"\]\s*verify_jwt\s*=\s*true", cfg.text):
+        return None
+    return (5, "high")
 
 
 _ESCAPES = re.compile(r"DOMPurify|sanitiz|purify|escape_?html|html_?escape|&lt;|\\u003c", re.I)

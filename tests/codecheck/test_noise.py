@@ -6,6 +6,8 @@ import pytest
 
 from vigil.codecheck.engine import Options, check
 
+from .helpers import git
+
 PKG = {"package.json": '{"dependencies": {"vite": "5", "react": "18", "stripe": "1", '
                        '"@supabase/supabase-js": "2"}}'}
 FN = "supabase/functions/{}/index.ts"
@@ -138,3 +140,35 @@ def test_pay006_free_amounts(tmp_path, word, found):
     src = ("Deno.serve(async (req) => {\nconst { amount } = await req.json();\n"
            f"await stripe.paymentIntents.create({{ amount: amount, metadata: {{ type: '{word}' }} }});\n}});\n")
     assert bool(run(tmp_path, {FN.format("pay"): src}, "PAY-006")) is found
+
+
+def test_auth001_signed_lovable_webhook_and_client_given_to_a_helper(tmp_path):
+    signed = handler("const { payload } = await verifyWebhookRequest({ req, secret });\n")
+    # no query here, but the helper gets the admin client: it must stay visible by default
+    helper = ("Deno.serve(async (req) => {\nconst body = await req.json();\n" + ADMIN.replace("db", "supabase") +
+              "await queueEmail(supabase, body);\n});\n")
+    found = run(tmp_path, {FN.format("suppress"): signed, FN.format("send-email"): helper}, "AUTH-001")
+    assert [(f.path, f.confidence) for f in found] == [(FN.format("send-email"), "medium")]
+
+
+def test_auth001_admin_client_never_used_is_low_confidence(tmp_path):
+    src = ("Deno.serve(async (req) => {\nconst supabase = createClient(supabaseUrl, "
+           "Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'));\nreturn new Response('ok');\n});\n")
+    assert run(tmp_path, {FN.format("idle"): src}, "AUTH-001") == []      # hidden by default
+
+
+@pytest.mark.parametrize("jwt,found", [("true", False), ("false", True)])
+def test_auth005_signature_checked_by_supabase(tmp_path, jwt, found):
+    src = ("const claims = JSON.parse(atob(token.split('.')[1]));\n"
+           "if (claims.role !== 'service_role') throw new Error('no');\n")
+    files = {FN.format("queue"): src,
+             "supabase/config.toml": f"[functions.other]\nverify_jwt = true\n[functions.queue]\n  verify_jwt = {jwt}\n"}
+    assert bool(run(tmp_path, files, "AUTH-005")) is found
+
+
+@pytest.mark.parametrize("extra,found", [
+    ("SUPABASE_PUBLISHABLE_KEY=abc\n", False), ("SUPABASE_SERVICE_ROLE_KEY=abc\n", True)])
+def test_sec003_public_values_only(tmp_path, extra, found):
+    env = "VITE_SUPABASE_URL=https://x.supabase.co\nSUPABASE_URL=https://x.supabase.co\n" + extra
+    git(tmp_path, "init", "-q")
+    assert bool([f for f in run(tmp_path, {".env": env}, "SEC-003") if f.confidence != "low"]) is found

@@ -30,7 +30,7 @@ TOOL_SIGNATURES: dict[str, str] = {
     "sqlmap": "sqlmap",
     "nuclei": "nuclei",
     "nikto": "nikto",
-    "masscan": "masscan",          # before "nmap" is irrelevant, but keep grouped
+    "masscan": "masscan",  # before "nmap" is irrelevant, but keep grouped
     "nmap": "nmap",
     "zgrab": "zgrab",
     "wpscan": "wpscan",
@@ -45,6 +45,11 @@ TOOL_SIGNATURES: dict[str, str] = {
     "curl": "curl",
     "wget": "wget",
     "httpx": "httpx",
+    "arachni/": "arachni",
+    "whatweb/": "whatweb",
+    "wfuzz/": "wfuzz",
+    " sf/": "skipfish",
+    "(hydra)": "hydra",
 }
 
 # Path fragments that mark a high-value target: config, secrets, admin panels,
@@ -68,17 +73,17 @@ SENSITIVE_HINTS: tuple[str, ...] = (
 
 # Tuning knobs for the behavioural heuristics. Named so the thresholds are
 # obvious at the call site and easy to adjust.
-_RATE_10S_THRESHOLD = 10        # >= this many hits within 10s -> rate:high
-_RATE_60S_THRESHOLD = 30        # >= this many hits within 60s -> rate:high
-_ENUMERATION_PATHS = 8          # >= this many distinct paths -> enumeration
-_TIMING_MIN_EVENTS = 5          # need at least this many events to judge cadence
-_TIMING_STDEV_MAX = 0.5         # seconds; gap jitter below this is machine-like
-_TIMING_MEAN_MAX = 5.0          # seconds; and only when the cadence is fast
+_RATE_10S_THRESHOLD = 10  # >= this many hits within 10s -> rate:high
+_RATE_60S_THRESHOLD = 30  # >= this many hits within 60s -> rate:high
+_ENUMERATION_PATHS = 8  # >= this many distinct paths -> enumeration
+_TIMING_MIN_EVENTS = 5  # need at least this many events to judge cadence
+_TIMING_STDEV_MAX = 0.5  # seconds; gap jitter below this is machine-like
+_TIMING_MEAN_MAX = 5.0  # seconds; and only when the cadence is fast
 
 # Confidence baselines / floors for the various signals.
-_BASE_CONFIDENCE = 0.4          # any decoy hit starts here
-_CANARY_FLOOR = 0.9             # a triggered canary is near-certain compromise
-_TOOL_FLOOR = 0.85              # a known tool fingerprint is strong evidence
+_BASE_CONFIDENCE = 0.4  # any decoy hit starts here
+_CANARY_FLOOR = 0.9  # a triggered canary is near-certain compromise
+_TOOL_FLOOR = 0.85  # a known tool fingerprint is strong evidence
 
 
 def _tool_name(user_agent: str) -> str | None:
@@ -206,7 +211,7 @@ def _build_reason(event: HitEvent, labels: list[str]) -> str:
     if "canary:triggered" in labels:
         parts.append("a planted canary token was used")
 
-    tool_label = next((l for l in labels if l.startswith("tool:")), None)
+    tool_label = next((label for label in labels if label.startswith("tool:")), None)
     if tool_label is not None:
         parts.append(f"request came from {tool_label.split(':', 1)[1]}")
     elif "ua:empty" in labels:
@@ -226,4 +231,6 @@ def _build_reason(event: HitEvent, labels: list[str]) -> str:
         # Only the base signal fired: a plain, unadorned decoy touch.
         return f"Hit on {where} from {event.ip or 'an unknown IP'}."
 
-    return f"Hit on {where} from {event.ip or 'an unknown IP'}: " + ", ".join(parts) + "."
+    return (
+        f"Hit on {where} from {event.ip or 'an unknown IP'}: " + ", ".join(parts) + "."
+    )

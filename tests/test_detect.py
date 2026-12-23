@@ -36,6 +36,7 @@ def _hit(offset_s: float = 0.0, **kw) -> HitEvent:
 # Baseline
 # --------------------------------------------------------------------------- #
 
+
 def test_bare_single_get_is_suspicious_but_low_confidence():
     v = classify(_hit(path="/robots-decoy", user_agent=BROWSER_UA), [])
     assert isinstance(v, Verdict)
@@ -58,6 +59,7 @@ def test_now_constructor_still_classifies():
 # Tool fingerprints
 # --------------------------------------------------------------------------- #
 
+
 @pytest.mark.parametrize("needle,expected", sorted(TOOL_SIGNATURES.items()))
 def test_each_tool_ua_is_detected(needle, expected):
     # Embed the signature in a plausible UA string, with mixed case to prove
@@ -68,16 +70,32 @@ def test_each_tool_ua_is_detected(needle, expected):
     assert v.confidence >= 0.85
 
 
+@pytest.mark.parametrize(
+    "user_agent,expected",
+    [
+        ("Arachni/v2.0dev", "arachni"),
+        ("WhatWeb/0.6.4", "whatweb"),
+        ("Wfuzz/2.2", "wfuzz"),
+        ("Mozilla/5.0 SF/2.10b", "skipfish"),
+        ("Mozilla/4.0 (Hydra)", "hydra"),
+    ],
+)
+def test_additional_scanner_default_user_agents_are_detected(user_agent, expected):
+    v = classify(_hit(user_agent=user_agent), [])
+    assert f"tool:{expected}" in v.labels
+    assert v.confidence >= 0.85
+
+
 def test_real_browser_is_not_a_tool():
     v = classify(_hit(user_agent=BROWSER_UA), [])
-    assert not any(l.startswith("tool:") for l in v.labels)
+    assert not any(label.startswith("tool:") for label in v.labels)
     assert "ua:empty" not in v.labels
 
 
 def test_empty_ua_gets_small_bump_and_label():
     v = classify(_hit(user_agent="   "), [])
     assert "ua:empty" in v.labels
-    assert not any(l.startswith("tool:") for l in v.labels)
+    assert not any(label.startswith("tool:") for label in v.labels)
     # base 0.4 + small bump, but nowhere near a tool-level verdict.
     assert 0.4 < v.confidence < 0.85
 
@@ -85,6 +103,7 @@ def test_empty_ua_gets_small_bump_and_label():
 # --------------------------------------------------------------------------- #
 # Canary
 # --------------------------------------------------------------------------- #
+
 
 def test_canary_hit_is_high_confidence():
     v = classify(
@@ -100,6 +119,7 @@ def test_canary_hit_is_high_confidence():
 # --------------------------------------------------------------------------- #
 # Sensitive target
 # --------------------------------------------------------------------------- #
+
 
 @pytest.mark.parametrize("hint", SENSITIVE_HINTS)
 def test_sensitive_path_is_flagged(hint):
@@ -117,6 +137,7 @@ def test_sensitive_path_bumps_confidence():
 # --------------------------------------------------------------------------- #
 # Rate
 # --------------------------------------------------------------------------- #
+
 
 def test_rate_high_from_many_hits_within_10s():
     # 9 prior hits packed into ~9 seconds, current one at 9s -> 10 within 10s.
@@ -148,12 +169,12 @@ def test_slow_traffic_is_not_rate_high():
 # Enumeration
 # --------------------------------------------------------------------------- #
 
+
 def test_enumeration_from_8_distinct_paths():
     # 7 prior distinct paths + 1 current distinct path = 8 distinct.
     # Spread far apart in time so rate:high does not also fire.
     history = [
-        _hit(offset_s=i * 120, path=f"/dir{i}", user_agent=BROWSER_UA)
-        for i in range(7)
+        _hit(offset_s=i * 120, path=f"/dir{i}", user_agent=BROWSER_UA) for i in range(7)
     ]
     current = _hit(offset_s=7 * 120, path="/dir7", user_agent=BROWSER_UA)
     v = classify(current, history)
@@ -174,6 +195,7 @@ def test_few_distinct_paths_no_enumeration():
 # --------------------------------------------------------------------------- #
 # Timing regularity
 # --------------------------------------------------------------------------- #
+
 
 def test_automated_timing_from_evenly_spaced_hits():
     # Perfectly even 2s cadence across 5 events (>= 5 needed): stdev 0, mean 2s.
@@ -196,6 +218,7 @@ def test_irregular_timing_is_not_flagged_automated():
 # --------------------------------------------------------------------------- #
 # Confidence clamp & severity mapping
 # --------------------------------------------------------------------------- #
+
 
 def test_confidence_never_exceeds_one():
     # Stack every signal at once: canary + tool + sensitive + rate + enumeration

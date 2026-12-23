@@ -226,3 +226,17 @@ def test_severity_mapping_thresholds():
     # otherwise -> MEDIUM
     med = Verdict(suspicious=True, confidence=0.49)
     assert med.severity_name() == "MEDIUM"
+
+@pytest.mark.parametrize(
+    "ua,expected",
+    [
+        ("WhatWeb/0.5.5", "whatweb"),
+        ("Wfuzz/3.1.0", "wfuzz"),
+        ("Arachni/v2.0.1", "arachni"),
+        ("dirsearch/0.4.3", "dirsearch"),
+        ("Mozilla/4.0 (Hydra)", "hydra"),
+    ],
+)
+def test_default_user_agents_of_more_scanners_are_detected(ua, expected):
+    v = classify(_hit(user_agent=ua), [])
+    assert f"tool:{expected}" in v.labels

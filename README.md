@@ -12,9 +12,6 @@
 ![Status](https://img.shields.io/badge/status-v0.3%20early-ffb020?style=flat-square&labelColor=121417)
 [![PyPI](https://img.shields.io/pypi/v/vigil-security?style=flat-square&labelColor=121417&color=4a4f57)](https://pypi.org/project/vigil-security/)
 [![CI](https://github.com/buildwithsabba/vigil/actions/workflows/ci.yml/badge.svg)](https://github.com/buildwithsabba/vigil/actions/workflows/ci.yml)
-
-
-Running the deception sensor on a Raspberry Pi? See the [Raspberry Pi sensor guide](docs/sensor-raspberry-pi.md).
 ![Scope](https://img.shields.io/badge/scope-defensive%20only-ffb020?style=flat-square&labelColor=121417)
 
 **Passive by default** · **scope-verified ownership** · **tamper-evident audit log**
@@ -275,6 +272,8 @@ with it, so it catches lateral movement, credential-hunting and reconnaissance, 
 never reaches the sensor. It is one more early-warning signal, not a shield: Vigil makes no claim to
 block or prevent attacks, and offers no guarantee of complete protection. Network sniffing
 (Suricata/Zeek) and any inline blocking are **deferred to Phase 4b** and not part of this slice.
+
+Running the deception sensor on a Raspberry Pi? See the [Raspberry Pi sensor guide](docs/sensor-raspberry-pi.md).
 
 ## Example report
 

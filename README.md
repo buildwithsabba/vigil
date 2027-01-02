@@ -273,6 +273,8 @@ never reaches the sensor. It is one more early-warning signal, not a shield: Vig
 block or prevent attacks, and offers no guarantee of complete protection. Network sniffing
 (Suricata/Zeek) and any inline blocking are **deferred to Phase 4b** and not part of this slice.
 
+Running the deception sensor on a Raspberry Pi? See the [Raspberry Pi sensor guide](docs/sensor-raspberry-pi.md).
+
 ## Example report
 
 `vigil watch` prints Markdown to the terminal, writes a copy under `reports/` if `report_dir` is set,
